@@ -35,11 +35,29 @@
 
 ## 📄 许可证与致谢
 - 遵循上游整体许可：本仓库（含本次新增的 SA1/SA2 与 `android-injector` 代码）按 **GPL-3.0** 开源，详见 [`LICENSE`](LICENSE)、[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 及 [`expanded-menu/LICENSE.md`](expanded-menu/LICENSE.md)。
-- 上游与参考项目致谢：
-  - [`solomontsao/A7R3A-customized`](https://github.com/solomontsao/A7R3A-customized)（V1.80 DisplayCal 基线）
-  - [`1219864497a-tech/A7R3A-expanded-menu`](https://github.com/1219864497a-tech/A7R3A-expanded-menu)（V1.80 菜单框架）
-  - [`Kevin2651486613/a7r3-ram-extension-menu`](https://github.com/Kevin2651486613/a7r3-ram-extension-menu)（原生 Tab7 移植参考）
-  - [`ma1co/Sony-PMCA-RE`](https://github.com/ma1co/Sony-PMCA-RE)（Senser USB 协议参考，MIT）
+## 🔗 参考与致谢的开源项目（功能对照）
+
+本项目是站在多个开源社区项目的肩膀上完成的。下表**如实区分「代码移植 / 衍生基础」与「功能思路 / 机制参考」**，方便网友了解每项功能的设计出处（同时见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)）：
+
+### A. 代码移植与功能模块来源
+
+| 参考开源库 | 许可证 | 本项目借鉴 / 移植的具体功能与代码 |
+|---|---|---|
+| [`solomontsao/A7R3A-customized`](https://github.com/solomontsao/A7R3A-customized) | GPL-3.0 | **直接母库（V1.80 DisplayCal）**：A7R3A 原生 Tab7 适配层、SD 卡 LUT 包与 LUT Detail、机背屏幕校色（CCM + 3D LUT）、水平仪+直方图双显、STAPLE 追焦、ABI v3 的 `a7r3_fl4_r3a.ko` 内核 LUT 引擎与整体编译/注入基建。 |
+| [`Kevin2651486613/a7r3-ram-extension-menu`](https://github.com/Kevin2651486613/a7r3-ram-extension-menu)（Sony A7R III fw 3.10 纯 RAM 拓展菜单） | GPL-3.0（早期版本 MIT） | 1. **SA2 D · 长按按键+拨轮调 EV（`a7r3_ev_dial.c`）**：直接参考其「曝光补偿波轮」模块中的**屏蔽物理曝光波轮**与**长按按键调曝光补偿**（Fn / MENU / C1~C4 / AEL / 录像键候选、短按透传原按键、与 LUT 快捷键互斥）设计与实现；<br>2. **SA2 F · SD 卡参数自动记忆（`a7r3_config*`）**：参考其「自动保存设置到卡」机制的参数文件路径 `A7R3EXT\CONFIG.CFG` 与约 1.5s 防抖写入模型，并加固了块设备白名单与 `end=1` 完整性校验；<br>3. **对焦包围方向设计参考**：其「包围对焦」的近→远 / 远→近 / 双向及拍完回原点思路，为景深步进方向选项提供了设计参照；<br>4. 原生 Tab7 移植基座、自定义 LUT 模块、快门音效、画幅遮罩等基础代码（经上游 V1.80 集成）。 |
+| [`CamCorePilot/a7r3-custom-menu`](https://github.com/CamCorePilot/a7r3-custom-menu)（Sony A7R III fw 3.10 暗室菜单） | GPL-3.0 | 1. **SA1 景深合成（闭环直驱 `ds_*` 状态机）**：景深步进相位常量、闭环回读与 100ms 基础 tick 时序移植自其 A7R3 真机验证的 `ds_*` 景深实现（源码注释已标注 `ported from camera-verified A7R3 ds_*`）；<br>2. **SA1 焦点记忆 A/B 与定时 B 门 HDR**：OSAL 按键队列发送（`ds_key` / `db_key` 兼容 ABI）与 B 门 HDR 三张三快门流程设计参考；<br>3. **SA2 A · 景深增强（线性顺序 / 免中心帧预移 / 进度小窗）** 在其景深状态机上扩展；硬件 3D LUT 等设计亦提供思路启发。**本仓库将其移植适配到了 ILCE-7RM3A fw 1.00。** |
+| [`1219864497a-tech/A7R3A-expanded-menu`](https://github.com/1219864497a-tech/A7R3A-expanded-menu)（含 [`feat-r3a固化` 分支](https://github.com/1219864497a-tech/A7R3A-expanded-menu/tree/feat-r3a%E5%9B%BA%E5%8C%96) 架构研究） | GPL-3.0 | V1.80 原生第 7 类菜单框架、二级菜单与页面状态机、C 模块解耦结构、交叉编译与打包流程基础（经上游集成）。**注**：我们仅研究并参考了其菜单架构与纯 RAM 部分，**未采用 Flash 固化写入方案**，本分支始终坚持纯 RAM 注入。 |
+
+### B. USB 协议、驱动与注入工具链参考
+
+| 参考开源库 | 许可证 | 用途说明 |
+|---|---|---|
+| [`ma1co/Sony-PMCA-RE`](https://github.com/ma1co/Sony-PMCA-RE) | MIT | Sony PMCA / Senser Service Mode USB 认证算法、密钥表（`senserKeys`）与 SHA-1 变种哈希、分片封包格式、终端 shell 协议的原始参考。PC 注入工具链及 `android-injector/` 的纯 Java USB Host 客户端均基于该协议规范移植。 |
+| [`pbatard/libwdi`](https://github.com/pbatard/libwdi) | LGPL-3.0 / GPL-3.0 等（见上游） | Windows 首次注入时的 libusb-win32 驱动绑定工具 **Zadig** 来源（见 `host/win_usb_driver.py`），让相机 USB 大容量存储能被用户态 Python 访问。 |
+| [`masterflai/pmca-re-reloaded`](https://github.com/masterflai/pmca-re-reloaded) | 见上游仓库 | `pmca-re` 社区的维护分支，Sony USB 服务模式与 Windows 注入工具链生态研究参考。 |
+| [`sony-a7r3-research`](https://github.com/sony-a7r3-research) 贡献者（如 `a7r3-native-ui`） | MIT | 机身原生 `View 0xFFC` 菜单 UI 框架、`WidgetServer` 渲染机制的早期研究基线（由上游 V1.80 / 上述项目间接沿用）。 |
+
+> **自主原创说明**：SA2 B（EV / LUT 包围曝光）、C（延时摄影间隔定时器）以及 SA2 A 的线性免中心帧与 OSD 进度窗逻辑，是我们在上述 OSAL 快门按键队列与 Tab7 菜单框架之上自主设计实现的纯软件模块（快门动作通过按键队列模拟，不盲写 `/dev/mem`）。
 
 ---
 ---

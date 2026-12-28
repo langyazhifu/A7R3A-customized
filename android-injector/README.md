@@ -73,3 +73,4 @@ python run_sim.py
 
 ## 5. 许可证
 本目录代码按 **GPL-3.0** 发布（与主项目一致，见仓库根目录 `LICENSE`）。
+Senser USB 认证与封包协议参考自 [`ma1co/Sony-PMCA-RE`](https://github.com/ma1co/Sony-PMCA-RE)（MIT）；远程内存加载与模块注入思路参考上游 `expanded-menu` 的 `ram_loader` 工具链。
