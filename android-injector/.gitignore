@@ -1,0 +1,10 @@
+/build/
+/dist/
+/keystore/*.jks
+/keystore/*.keystore
+*.idsig
+*.log
+__pycache__/
+*.pyc
+/sim_test/classes/
+/sim_test/jstub/

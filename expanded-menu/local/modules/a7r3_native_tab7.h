@@ -18,4 +18,10 @@ void a7r3_native_tab7_remove(void);
 int  a7r3_native_tab7_take_stats(unsigned *out_mlt_hits, unsigned *out_mgr_hits,
                                  unsigned *out_text_hits);
 
+/* Stock Property-Manager model bridge for in-process modules (shoot assist).
+ * Routes through CmnViewProcessDataMgr stock get/set vtable slots so real
+ * camera parameters (e.g. focus mode 17, MF assist 240) are read/written. */
+int  a7r3_tab7_model_get(int proc_id, int *out_val);
+void a7r3_tab7_model_set(int proc_id, int val);
+
 #endif /* A7R3_NATIVE_TAB7_H */

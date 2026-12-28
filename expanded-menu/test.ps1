@@ -44,7 +44,16 @@ function Test-PyExe([string]$exe) {
     try {
         $out = & $exe -c "import sys;print(1 if sys.version_info>=(3,8) else 0)" 2>$null
         if ($LASTEXITCODE -ne 0) { return $false }
-        return ("$out".Trim() -eq "1")
+        if (("$out".Trim() -ne "1")) { return $false }
+        # Bundled _cpuid_c.pyd is CPython-minor-version specific (cp314), and .toolchain's
+        # Crypto shadows it if listed first. Verify native AES + pyusb really load.
+        $prevPP = $env:PYTHONPATH
+        $env:PYTHONPATH = "$root\host\vendor;$root\.toolchain;$root\host"
+        try {
+            $out2 = & $exe -c "from Crypto.Cipher import AES; AES.new(b'0'*16, AES.MODE_ECB).encrypt(b'1'*16); import usb.core; print(1)" 2>$null
+            if ($LASTEXITCODE -ne 0 -or ("$out2".Trim() -ne "1")) { return $false }
+        } finally { $env:PYTHONPATH = $prevPP }
+        return $true
     } catch { return $false }
 }
 
@@ -121,10 +130,12 @@ function Resolve-Py {
     $cands += "C:\Espressif\tools\python\python.exe"
     foreach ($c in $cands) { if (Test-PyExe $c) { return $c } }
     if (Get-Command py -ErrorAction SilentlyContinue) {
-        try {
-            $exe = (& py -3 -c "import sys;print(sys.executable)" 2>$null)
-            if ($LASTEXITCODE -eq 0 -and $exe -and (Test-PyExe "$exe".Trim())) { return "$exe".Trim() }
-        } catch { }
+        foreach ($ver in @("-3.14", "-3.13", "-3")) {
+            try {
+                $exe = (& py $ver -c "import sys;print(sys.executable)" 2>$null)
+                if ($LASTEXITCODE -eq 0 -and $exe -and (Test-PyExe "$exe".Trim())) { return "$exe".Trim() }
+            } catch { }
+        }
     }
     foreach ($c in @("python", "python3")) {
         if (Get-Command $c -ErrorAction SilentlyContinue) {
@@ -254,8 +265,12 @@ if ($OneClick) {
     Write-Host "    * 一次开机只能注入一次，重复注入会提示 ALREADY_LOADED。" -ForegroundColor Yellow
     Write-Host "  ------------------------------------------------------------" -ForegroundColor Yellow
     Write-Host ""
-    Write-Host "  按任意键开始注入（Ctrl+C 取消）..." -ForegroundColor Cyan
-    try { [void][Console]::ReadKey($true) } catch { Start-Sleep -Seconds 2 }
+    if ($Force) {
+        Write-Host "  -Force specified: skipping keypress prompt." -ForegroundColor DarkGray
+    } else {
+        Write-Host "  按任意键开始注入（Ctrl+C 取消）..." -ForegroundColor Cyan
+        try { [void][Console]::ReadKey($true) } catch { Start-Sleep -Seconds 2 }
+    }
     Write-Host ""
     # V1.1：LUT 版 .so + FL4 内核模块（顺序：先内核模块，再 .so）
     # 显式给的 -So / -Kmod / -Gates 一律优先；-Build 用来在各构建之间切换，
@@ -266,7 +281,7 @@ if ($OneClick) {
 }
 
 # $py 已在文件开头解析（找不到时会提示自动下载嵌入式版）
-$env:PYTHONPATH = "$root\.toolchain;$root\host;$root\host\vendor"
+$env:PYTHONPATH = "$root\host\vendor;$root\.toolchain;$root\host"
 $env:PYTHONIOENCODING = "utf-8"
 
 function Invoke-Py {
@@ -450,10 +465,21 @@ if ($Kmod -ne "") {
     Write-Host "`n[*] kmod   : $Kmod" -ForegroundColor Cyan
     Write-Host "    sha256 : $kh..."
     $prev = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    $kout = (& $py "$root\host\r3a_inject.py" --kmod $Kmod 2>&1 | Out-String)
-    $ErrorActionPreference = $prev
-    Write-Host $kout
+    $kout = ""
+    # USB Service Mode transition right after -Quit or MSC bind can drop the first
+    # auth/read; without a retry the .so injects with no kernel LUT engine (LUT UI
+    # works but selecting looks never reaches the image pipeline). Retry 3 times.
+    for ($ktry = 1; $ktry -le 3; $ktry++) {
+        $ErrorActionPreference = "Continue"
+        $kout = (& $py "$root\host\r3a_inject.py" --kmod $Kmod 2>&1 | Out-String)
+        $ErrorActionPreference = $prev
+        Write-Host $kout
+        if ($kout -match 'RC_0' -or $kout -match 'File exists|already|ALREADY|Busy') { break }
+        if ($ktry -lt 3) {
+            Write-Host "[*] kmod 第 $ktry 次尝试未成功（可能正处于 USB Service Mode 切换），3 秒后重试..." -ForegroundColor Yellow
+            Start-Sleep -Seconds 3
+        }
+    }
     if ($kout -match 'RC_0') {
         Write-Host "[OK] FL4 内核模块已加载（5 个钩子全部安装）" -ForegroundColor Green
     } elseif ($kout -match 'File exists|already|ALREADY|Busy') {

@@ -35,6 +35,7 @@ extern unsigned long a7r3_frame_mask_stat(int idx);
 #include "a7r3_display_cal.h"
 #include "a7r3_pb_wave.h"
 #include "a7r3_native_tab7.h"
+#include "a7r3_shoot_assist.h"
 #include "a7r3a_offsets.h"
 
 #define GATE_ARM  "/tmp_bt/addon_arm"
@@ -455,6 +456,10 @@ static void *port_worker(void *arg)
         if (a7r3_native_tab7_install() != 0)
             a7r3_log_str("SDK_TAB7_INSTALL_ERR\n");
     }
+    /* Shoot assist (景深合成 / 焦点记忆 AB / 定时 B 门 HDR): pure RAM, non-blocking.
+     * Opt-out gate: touch /tmp_bt/addon_nosa to disable (e.g. troubleshooting). */
+    if (!a7r3_file_exists("/tmp_bt/addon_nosa"))
+        a7r3_shoot_assist_install();
     /* V1.50 UI 60 fps: on by default (user request).  The 7th-tab switch still
      * turns it off, and a module whose hooks failed to install stays inert
      * because set_enabled() checks readiness. */
@@ -594,6 +599,9 @@ static void *port_worker(void *arg)
                 a7r3_wifi5g_remove();
                 a7r3_display_cal_remove();
                 if (want_grid) a7r3_frame_mask_remove();
+                /* Must restore PM focus params & release shutter keys BEFORE
+                 * tab7 removes its CmnViewProcessDataMgr vtable hooks. */
+                a7r3_shoot_assist_remove();
                 a7r3_native_tab7_remove();
                 if (want_lut) a7r3_lut_remove();
                 if (want_gesture) a7r3_gesture_remove();
@@ -622,6 +630,7 @@ static void *port_worker(void *arg)
         if (want_grid)
             a7r3_frame_mask_tick();
         a7r3_menu_touch_tick();
+        a7r3_shoot_assist_tick();
         /* pb_focus tick is optional: /tmp_bt/addon_notick keeps the hooks but
          * stops the 20 ms poll, to tell a bad hook apart from a bad poll. */
         if (!a7r3_file_exists("/tmp_bt/addon_notick"))

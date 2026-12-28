@@ -1,3 +1,52 @@
+# A7R3A-customized · SA2 拍摄辅助增强 Fork（含 Android 手机一键注入 APK）
+
+> 本仓库 Fork 自 [`solomontsao/A7R3A-customized`](https://github.com/solomontsao/A7R3A-customized)，在其 **V1.80 DisplayCal** 基础上叠加了经过真机验证的 **SA1 + SA2 拍摄辅助扩展**，并新增了 **Android 手机 USB OTG 一键注入 APK**。
+
+## 🚀 快速下载（Releases）
+前往 **[Releases 最新版](https://github.com/langyazhifu/A7R3A-customized/releases/latest)** 下载：
+
+| 附件 | 适合谁 | 说明 |
+|---|---|---|
+| **`A7R3A_SA2_Injector.apk`** | **手机党（推荐）** | 安卓手机 USB OTG 直连相机一键注入，内置全部固件文件，免电脑、免 root |
+| **`A7R3A_SA2_Windows_OneClick.zip`** | **电脑党（Windows）** | 免编译开箱即用包：含预编译 SA2 `.so`、FL4 `.ko`、Python 依赖 `.toolchain` 与一键注入脚本（只需自装 Python） |
+
+- **手机 APK 详细使用说明与构建指南**：[`android-injector/README.md`](android-injector/README.md)
+- **SA2 功能详解与真机首测清单**：[`expanded-menu/docs/拍摄辅助功能说明.md`](expanded-menu/docs/拍摄辅助功能说明.md)
+
+## ✨ 相对上游新增的 SA2 功能（菜单位于第 7 大类「拓展菜单」）
+完整保留上游 V1.80（SD 卡 LUT、LUT Detail、屏幕校色、水平仪+直方图双显、STAPLE 等）与 SA1 三件套（景深合成、焦点记忆 A/B、定时 B 门 HDR），新增 **ABCDF** 五项：
+
+- **A · 景深合成增强**：双向 / 线性近→远 / 线性远→近顺序（线性免按中心帧、严格单调步进保证文件名顺序），可选左下角实时进度小窗。
+- **B · EV / LUT 包围**：EV 包围 3/5/7 张（步长 1/2/3 机身刻度）与胶片 LUT 包围 2/3/4/6 张；结束、中止或卸载自动恢复原曝光补偿 / 原 LUT。
+- **C · 延时摄影间隔定时器**：10~500 张，相机快门或 BULB 1~60s，间隔 1~30s，可锁 MF（结束恢复），`MENU` 安全停止。
+- **D · 长按按键 + 拨轮调 EV（EV Hold）**：第 5 页新设「操控与记忆」页，可自定义长按 Fn / MENU / C1~C4 / AEL / 录像键并转拨轮调曝光补偿，短按原功能自动透传。
+- **F · SD 卡参数自动记忆**：参数防抖自动写入 SD 卡 `A7R3EXT\CONFIG.CFG`（严格校验块设备为 `/dev/mmc`，拒绝触碰机身闪存 `/dev/nflash`），带完整性标记，重新注入自动恢复。
+
+## 🛠 注入脚本与换版加固
+- `expanded-menu/一键注入_拍摄辅助.cmd`：双击自动请求管理员权限，自动从 `build/` 或 `dist/` 找到 `addon_lut_sa.so` 并注入配套 ABI v3 `a7r3_fl4_r3a.ko`。
+- `expanded-menu/test.ps1`：优先解析 Python 3.14/3.13（兼容 `.toolchain` 预编译依赖），修正 `PYTHONPATH` 顺序避免原生 AES 扩展冲突，给内核模块 `--kmod` 加载加了 **3 次自动重试**（修复换版 USB 瞬断导致 LUT 引擎 `.ko` 漏装的问题），支持 `-Force` 非交互运行。
+- 相机已在运行旧版模块时，先运行 `卸载.cmd`（或 `test.ps1 -Quit`）再注入新模块即可**不拔电池热换版**；手机 APK 的一键注入则会自动完成卸载旧版再注入。
+
+## ⚠️ 安全红线与适用边界
+- **仅适用于 Sony ILCE-7RM3A（A7R3A）固件 fw 1.00 / build `37161_01.2021032401`**，其它机型或固件版本切勿注入！
+- **纯 RAM 注入**：不写 Flash、不改 `/etc`、不调用 `Backup_*`、不碰 `nflash`。彻底恢复出厂 = 正常关机 → 拔电池约 10 秒。
+- 本固件与 APK 为个人开源修改作品，与 Sony 无关；使用风险自负。
+- **验证状态说明**：SA2 固件功能已在真机（A7R3A）验证；APK 已通过 PC 端字节级协议/机器码比对及全栈模拟 OTG 端到端仿真测试，但尚未在实体安卓手机上做 OTG 联调（欢迎试用的网友通过 Issue 反馈各机型表现）。
+
+## 📄 许可证与致谢
+- 遵循上游整体许可：本仓库（含本次新增的 SA1/SA2 与 `android-injector` 代码）按 **GPL-3.0** 开源，详见 [`LICENSE`](LICENSE)、[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 及 [`expanded-menu/LICENSE.md`](expanded-menu/LICENSE.md)。
+- 上游与参考项目致谢：
+  - [`solomontsao/A7R3A-customized`](https://github.com/solomontsao/A7R3A-customized)（V1.80 DisplayCal 基线）
+  - [`1219864497a-tech/A7R3A-expanded-menu`](https://github.com/1219864497a-tech/A7R3A-expanded-menu)（V1.80 菜单框架）
+  - [`Kevin2651486613/a7r3-ram-extension-menu`](https://github.com/Kevin2651486613/a7r3-ram-extension-menu)（原生 Tab7 移植参考）
+  - [`ma1co/Sony-PMCA-RE`](https://github.com/ma1co/Sony-PMCA-RE)（Senser USB 协议参考，MIT）
+
+---
+---
+
+<details>
+<summary><b>点击展开上游原项目 README（solomontsao/A7R3A-customized 原文）</b></summary>
+
 # A7R3A-customized · V1.80 DisplayCal · macOS App v2.4.4
 
 Sony **ILCE-7RM3A（A7R3A）** 原生第 7 类「拓展菜单」完整移植版 + 屏幕校色 + 水平仪/直方图同显 + macOS 注入 App。
@@ -205,3 +254,6 @@ tests/evidence/            验收日志 gzip
 - 感谢 Sony A7R3A 固件研究社区；本项目不包含 Sony 固件或固件派生库。
 
 **免责声明**：本项目仅用于个人设备研究、备份与自定义。刷机/注入有风险；请自行评估并做好备份。作者不对设备损坏负责。
+
+
+</details>
