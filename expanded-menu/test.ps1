@@ -276,7 +276,11 @@ if ($OneClick) {
     # 显式给的 -So / -Kmod / -Gates 一律优先；-Build 用来在各构建之间切换，
     # 这样“换一份 .so 再注入”不需要去覆盖 build\ 里的文件。
     $So = Resolve-ModulePath $So $Build -DefaultLut
-    if (-not $Kmod) { $Kmod = Join-Path $root "prebuilt\a7r3_fl4_r3a.ko" }
+    # 新版 .so 需要 ABI v3 内核模块（dist\a7r3_fl4_r3a.ko）；prebuilt 下是旧版 ABI。
+    $v3ko = Join-Path $root "dist\a7r3_fl4_r3a.ko"
+    if (-not $Kmod) {
+        $Kmod = if (Test-Path $v3ko) { $v3ko } else { Join-Path $root "prebuilt\a7r3_fl4_r3a.ko" }
+    }
     if (-not $Gates) { $Gates = "lut" }
 }
 

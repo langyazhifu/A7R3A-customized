@@ -13,7 +13,6 @@
  *   /tmp_bt/addon_arm   must exist  -> arm
  *   /tmp_bt/addon_off   must not     -> disabled
  *   /tmp_bt/addon_quit  must not     -> unload on sight
- *   /tmp_bt/addon_new   optional     -> enable gesture/frame_mask/lut
  */
 
 #include "a7r3_sys.h"
@@ -41,7 +40,6 @@ extern unsigned long a7r3_frame_mask_stat(int idx);
 #define GATE_ARM  "/tmp_bt/addon_arm"
 #define GATE_OFF  "/tmp_bt/addon_off"
 #define GATE_QUIT "/tmp_bt/addon_quit"
-#define GATE_NEW  "/tmp_bt/addon_new"
 #define GATE_GRID "/tmp_bt/addon_grid"
 #define GATE_NOSFX "/tmp_bt/addon_nosfx"   /* A7R3A: UI-only bisect (no sfx) */
 #define GATE_NOLVIEW "/tmp_bt/addon_nolview" /* V1.50: LUT stays, sidebar off */
@@ -102,34 +100,14 @@ static const struct pf_row PF[] = {
     /* libmpr.so */
 };
 
-/* A slot is plausible when it is readable, 4-aligned and currently holds
- * something that looks like an address inside the same library. */
-static int pf_check_one(const struct pf_row *r, unsigned long base)
-{
-    volatile unsigned long *p;
-    unsigned long v;
-
-    if (base == 0ul)
-        return -1;                         /* library not loaded */
-    if (r->off == 0ul)
-        return -2;                         /* disabled by the rebase */
-    p = (volatile unsigned long *)(uintptr_t)(base + r->off);
-    if (!a7r3_pm_readable((const void *)p, 4u))
-        return -3;
-    v = *p;
-    /* GOT slots legitimately point into OTHER libraries (imports), so the test
-     * is "is this a readable address at all", not "is it inside this library" */
-    if (v < 0x1000ul || !a7r3_pm_readable((const void *)(uintptr_t)v, 4u))
-        return -4;                         /* not an address -> wrong slot */
-    return 0;
-}
-
 /* ---------------------------------------------------------------- maps diag
  * a7r3_mod_base() scans /proc/self/maps. If the file is longer than its buffer
  * the tail is lost and later libraries look "not loaded". Log the real size and
  * whether the names are present at all, so we stop guessing.
  */
-#define DIAG_MAX 262144
+/* Only a small prefix is needed to count the key library names; a 32 KB
+ * one-shot buffer saves 224 KB of resident BSS in this pure-RAM build. */
+#define DIAG_MAX 32768
 static char g_diag[DIAG_MAX];
 
 static int diag_has(const char *p, long n, long at, const char *needle)
@@ -368,8 +346,8 @@ static void *port_worker(void *arg)
     unsigned last_stat_ms = 0u;
     unsigned last_sfx_ms = 0u;
     unsigned last_wave_ms = 0u;
-    int new_features;
     int want_gesture = 0, want_lut = 0, want_grid = 0, want_lview = 0;
+    int notick = 0;
     unsigned mask;
 
     (void)arg;
@@ -472,29 +450,13 @@ static void *port_worker(void *arg)
         a7r3_log_str("SDK_PERF_NOT_READY\n");
     }
 
-    /* ---- newer modules, opt-in -------------------------------------- */
-    new_features = a7r3_file_exists(GATE_NEW);
-    /* gesture / lut are on by default: they are proven-safe and the 7th-tab
-     * items look "disabled" when the module is not installed. Opt out with
-     * addon_nogesture / addon_nolut; frame mask stays opt-in (offsets pending). */
+    /* ---- newer modules, opt-out gates -------------------------------- */
     want_gesture = !a7r3_file_exists("/tmp_bt/addon_nogesture");
-    /* LUT stays opt-in: its SD scan still calls into the camera FS stack and
-     * has crashed on this firmware. Use -Gates lut only when debugging it. */
-    /* LUT is on by default now: the drive acquisition follows the shutter-sound
-     * pattern (proven on this body) and listing needs no kernel module. Opt out
-     * with addon_nolut. */
     want_lut     = !a7r3_file_exists("/tmp_bt/addon_nolut");
     want_grid    = !a7r3_file_exists("/tmp_bt/addon_nogrid");
     a7r3_log_hex("SDK_WANT_GESTURE=", (unsigned long)want_gesture);
     a7r3_log_hex("SDK_WANT_LUT=", (unsigned long)want_lut);
     a7r3_log_hex("SDK_WANT_GRID=", (unsigned long)want_grid);
-    /* Enable touch (and gesture) BEFORE the optional modules: if one of them
-     * stalls, the UI must still come up with touch working. */
-    if ((mask == 0u || (mask & 32u)) && a7r3_menu_touch_get_enabled() == 0) {
-        a7r3_menu_touch_set_enabled(1);
-        a7r3_log_hex("SDK_MTOUCH_DEFAULT=", (unsigned long)a7r3_menu_touch_get_enabled());
-        a7r3_log_hex("SDK_GESTURE_DEFAULT=", (unsigned long)a7r3_gesture_get_enabled());
-    }
     if (want_gesture) {
         a7r3_log_str("SDK_NEW_GESTURE_BEFORE\n");
         a7r3_gesture_install();
@@ -529,8 +491,6 @@ static void *port_worker(void *arg)
      * 库或字节位点不符时 install() 内部置 ready=0，菜单行自动置灰。 */
     a7r3_wifi5g_install();
     a7r3_display_cal_install();
-    /* frame mask still has 8 unverified offsets; it fails closed on its own
-     * (SDK_MASK_MISMATCH) but we keep it behind its own gate anyway. */
     /* Touch and gesture share one tap stream: enabling touch also enables
      * gesture. Do it once, after every install, so a fresh injection is usable
      * without touching the 7th-tab switches first. */
@@ -586,6 +546,7 @@ static void *port_worker(void *arg)
 
         if ((unsigned)(now - last_gate_ms) >= 200u) {
             last_gate_ms = now;
+            notick = a7r3_file_exists("/tmp_bt/addon_notick");
             if (a7r3_file_exists(GATE_QUIT)) {
                 a7r3_input_set_ev_dial_shield(0);
                 a7r3_dual_hud_set_enabled(0);
@@ -634,17 +595,15 @@ static void *port_worker(void *arg)
         a7r3_menu_touch_tick();
         a7r3_shoot_assist_tick();
         /* pb_focus tick is optional: /tmp_bt/addon_notick keeps the hooks but
-         * stops the 20 ms poll, to tell a bad hook apart from a bad poll. */
-        if (!a7r3_file_exists("/tmp_bt/addon_notick"))
+         * stops the 20 ms poll, to tell a bad hook apart from a bad poll.
+         * The gate is sampled in the 200 ms block, not on every loop pass. */
+        if (!notick)
             a7r3_pb_focus_tick(0);
         /* V1.80: playback waveform ~100 ms (upstream cadence). */
         if ((unsigned)(now - last_wave_ms) >= 100u) {
             last_wave_ms = now;
             a7r3_pb_wave_tick();
         }
-
-        if (a7r3_native_tab7_take_stats(&mh, &gh, &th))
-            a7r3_log_hex("SDK_TAB7_MLT_HITS=", (unsigned long)mh);
     }
 }
 

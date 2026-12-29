@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import struct
 import sys
 import time
@@ -159,6 +160,63 @@ def _open_terminal(D, driver, force, on_wait):
                   ("已补绑驱动" if bound else "等设备就绪", attempt + 1))
             time.sleep(1.5)
     raise last
+
+def _ensure_fl4_kmod(D, backend, sh) -> None:
+    """Pure-RAM self-healing for the FL4 kernel channel.
+
+    A cold boot drops a7r3_fl4.ko while the user-mode .so can still be loaded;
+    LUT menus then appear to work but selecting a look never reaches the
+    pipeline.  Check lsmod before deploy and insmod the bundled ABI-v3 module
+    if it is missing.  Never touches Flash or Backup.
+    """
+    try:
+        loaded = sh("/bin/busybox lsmod 2>/dev/null || lsmod", timeout=30)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[!] lsmod 检查失败：{exc}")
+        return
+    if "a7r3_fl4" in loaded:
+        print("[*] FL4 内核模块已装载")
+        return
+
+    ko = WS / "dist" / "a7r3_fl4_r3a.ko"
+    if not ko.is_file():
+        ko = WS / "prebuilt" / "a7r3_fl4_r3a.ko"
+    if not ko.is_file():
+        print("[!] a7r3_fl4 未装载，且找不到随包 a7r3_fl4_r3a.ko：LUT 切换不会生效")
+        return
+
+    data = ko.read_bytes()
+    remote = "/tmp_bt/" + ko.name
+    print(f"[*] a7r3_fl4 未装载，自动补装纯 RAM 内核模块 {ko.name} ({len(data)} B)")
+    m = sh("/bin/busybox grep ' /tmp_bt ' /proc/mounts", timeout=30).strip()
+    if "tmpfs" not in m:
+        sh("if [ ! -d /tmp_bt ]; then mkdir -p /tmp_bt; fi", timeout=30)
+        sh("mount -t tmpfs -o size=16M none /tmp_bt", timeout=30)
+    sh(f"rm -f {remote} 2>&1; echo RM_$?", timeout=30)
+    D.upload_tmpbt(backend, sh, remote, data)
+    out = sh(f"insmod {remote} 2>&1; echo RC_$?", timeout=120).strip()
+    print("[*] insmod:", out)
+    if "RC_0" not in out:
+        print("[!] 自动补装失败：LUT 切换不会生效，请检查 dmesg 里的 a7r3_fl4 行")
+
+
+def _check_fl4_abi(sh, tag: str) -> None:
+    """Read the user-mode ABI handshake from addon.log after deploy."""
+    try:
+        log = sh("/bin/busybox grep SDK_LUT_ABI /tmp_bt/addon.log "
+                 "| /bin/busybox tail -3", timeout=30)
+    except Exception:  # noqa: BLE001
+        return
+    abis = re.findall(r"SDK_LUT_ABI=(0x[0-9a-fA-F]+|\d+)", log)
+    if not abis:
+        return
+    val = int(abis[-1], 0)
+    if val < 3:
+        print(f"[!] {tag} FL4 ABI={val}（需要 v3）：LUT 细节/新参数不可用，"
+              "请重启相机后用随包 dist/a7r3_fl4_r3a.ko 重新注入")
+    else:
+        print(f"[*] {tag} FL4 ABI={val} OK")
+
 
 def main() -> int:
     ap = argparse.ArgumentParser()
@@ -306,7 +364,10 @@ def main() -> int:
         dev = _open_terminal(D, driver, a.force, wait_cb)
         backend = D.SenserPlatformBackend(D.SonySenserCamera(dev))
         sh = lambda cmd, timeout=15: D.shell_command(dev, cmd, timeout=timeout)
-        return D.cmd_deploy(backend, sh, a.so, False, force=a.force)
+        _ensure_fl4_kmod(D, backend, sh)
+        rc = D.cmd_deploy(backend, sh, a.so, False, force=a.force)
+        _check_fl4_abi(sh, "注入后")
+        return rc
 
 
 if __name__ == "__main__":

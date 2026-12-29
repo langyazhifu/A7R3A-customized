@@ -76,8 +76,7 @@ extern volatile unsigned long g_a7r3a_res;
 #define PROC_ID_EXT_SFX_RESCAN    0x7f08
 #define PROC_ID_EXT_RESET_ALL     0x7f09
 #define PROC_ID_EXT_MENU_TOUCH    0x7f0a
-#define PROC_ID_EXT_FRAME_MASK       0x7f0b
-#define PROC_ID_EXT_FRAME_MASK_STYLE 0x7f0c
+/* proc ids 0x7f0b / 0x7f0c (legacy vtable-probe mask) retired; do not reuse. */
 #define PROC_ID_EXT_LUT_SELECT       0x7f0d
 #define PROC_ID_EXT_LUT_STRENGTH     0x7f0e
 #define PROC_ID_EXT_LUT_CONTRAST     0x7f0f
@@ -101,7 +100,7 @@ extern volatile unsigned long g_a7r3a_res;
 #define PROC_ID_EXT_WIFI5G           0x7f21  /* V1.77: 5GHz Wi-Fi channel selector */
 #define PROC_ID_EXT_PB_WAVE          0x7f22  /* V1.80: playback luma waveform */
 #define PROC_ID_EXT_PBE_SUBMENU      0x7f23  /* V1.80: 相册显示增强 sub-menu */
-#define PROC_ID_EXT_MASK_SUBMENU     0x7f24
+/* proc id 0x7f24 (legacy standalone mask submenu) retired; do not reuse. */
 #define PROC_ID_EXT_DCAL_SUBMENU     0x7f2f
 #define PROC_ID_EXT_DCAL_ENABLE      0x7f30
 #define PROC_ID_EXT_DCAL_PRESET      0x7f31
@@ -203,13 +202,8 @@ extern volatile unsigned long g_a7r3a_res;
 #define STR_SYN_SFX_SCAN_OK       0x7f01001eu
 #define STR_SYN_PB_SMALL          0x7f01001fu
 #define STR_SYN_PB_LARGE          0x7f010020u
-#define STR_SYN_MASK_T            0x7f010021u
-#define STR_SYN_MASK_G            0x7f010022u
-#define STR_SYN_MASK_11           0x7f010023u
-#define STR_SYN_MASK_235          0x7f010024u
-#define STR_SYN_MASK_43           0x7f010025u
-#define STR_SYN_MASK_STYLE_T      0x7f010026u
-#define STR_SYN_MASK_STYLE_G      0x7f010027u
+/* 0x7f010021..27 (legacy standalone mask title/guide/ratios) retired.
+ * 0x7f010028..2a are the AR preview style option labels (STR_SYN_MASK_STYLE_*). */
 #define STR_SYN_MASK_STYLE_SEMI   0x7f010028u
 #define STR_SYN_MASK_STYLE_SOLID  0x7f010029u
 #define STR_SYN_MASK_STYLE_LINE   0x7f01002au
@@ -708,8 +702,6 @@ DECL_TOGGLE_ITEM(g_p1_vol,  STR_SYN_SFX_VOL_T,   STR_SYN_SFX_VOL_G,   PROC_ID_EX
 DECL_TOGGLE_ITEM(g_p2_sel,  STR_SYN_SFX_SEL_T,   STR_SYN_SFX_SEL_G,   PROC_ID_EXT_SFX_SELECT)
 DECL_EXEC_ITEM  (g_p2_prv,  STR_SYN_SFX_PREV_T,  STR_SYN_SFX_PREV_G,  PROC_ID_EXT_SFX_PREVIEW)
 DECL_TOGGLE_ITEM(g_p2_scan,   STR_SYN_SFX_SCAN_T,   STR_SYN_SFX_SCAN_G,   PROC_ID_EXT_SFX_RESCAN)
-DECL_TOGGLE_ITEM(g_p2_mask,   STR_SYN_MASK_T,       STR_SYN_MASK_G,       PROC_ID_EXT_FRAME_MASK)
-DECL_TOGGLE_ITEM(g_p2_mstyle, STR_SYN_MASK_STYLE_T, STR_SYN_MASK_STYLE_G, PROC_ID_EXT_FRAME_MASK_STYLE)
 /* V1.40: 恢复全部默认 -> style 0 选项弹窗（取消 / 确定恢复），防误触 */
 DECL_TOGGLE_ITEM(g_p2_rst,    STR_SYN_RESET_T,      STR_SYN_RESET_G,      PROC_ID_EXT_RESET_ALL)
 /* V1.73: read-only version row.  Style 4 = exec action item, but the exec hook
@@ -725,7 +717,6 @@ DECL_SUBMENU_ITEM(g_sub_pbe_root, STR_SYN_PBE_SUB_T, STR_SYN_PBE_SUB_G, PROC_ID_
 DECL_TOGGLE_ITEM(g_pbwave, STR_SYN_PBWAVE_T, STR_SYN_PBWAVE_G, PROC_ID_EXT_PB_WAVE)
 
 /* A7R3A: style-3 sub-menu roots (native PAS_MenuListCategorizedItem). */
-DECL_SUBMENU_ITEM(g_sub_mask_root, STR_SYN_MASK_T, STR_SYN_MASK_G, PROC_ID_EXT_MASK_SUBMENU)
 DECL_SUBMENU_ITEM(g_sub_sfx_root, STR_SYN_SFX_SUB_T, STR_SYN_SFX_SUB_G, PROC_ID_EXT_SFX_SUBMENU)
 DECL_SUBMENU_ITEM(g_sub_lut_root, STR_SYN_LUT_SUB_T, STR_SYN_LUT_SUB_G, PROC_ID_EXT_LUT_SUBMENU)
 DECL_SUBMENU_ITEM(g_sub_dcal_root, STR_SYN_DCAL_SUB_T, STR_SYN_DCAL_SUB_G, PROC_ID_EXT_DCAL_SUBMENU)
@@ -770,7 +761,6 @@ DECL_TOGGLE_ITEM (g_sa_brk_start_row, STR_SYN_SA_BRK_START_T, STR_SYN_SA_BRK_LIV
 DECL_EXEC_ITEM   (g_sa_brk_stop_row,  STR_SYN_SA_BRK_STOP_T,  STR_SYN_SA_BRK_LIVE,      PROC_ID_EXT_SA_BRK_STOP)
 
 /* SA2 page 5: EV Hold + physical dial shield + SD config persistence */
-DECL_TOGGLE_ITEM(g_p5_evsh_row,  STR_SYN_EV_SHIELD_T,  STR_SYN_EV_SHIELD_G, PROC_ID_EXT_EV_SHIELD)
 DECL_TOGGLE_ITEM(g_ev_hold_row,  STR_SYN_EV_HOLD_T,    STR_SYN_EV_HOLD_LIVE, PROC_ID_EXT_EV_HOLD_KEY)
 DECL_TOGGLE_ITEM(g_cfg_auto_row, STR_SYN_CFG_AUTO_T,   STR_SYN_CFG_LIVE,    PROC_ID_EXT_CFG_AUTOSAVE)
 DECL_EXEC_ITEM  (g_cfg_save_row, STR_SYN_CFG_SAVE_T,   STR_SYN_CFG_LIVE,    PROC_ID_EXT_CFG_SAVE_NOW)
@@ -859,12 +849,6 @@ DECL_OPT_REC(g_opt_pb_m0, STR_SYN_SFX_MODE_OFF, STR_SYN_PB_FOCUS_G, 0u, 0u, 0u)
 DECL_OPT_REC(g_opt_pb_m1, STR_SYN_PB_SMALL,     STR_SYN_PB_FOCUS_G, 0u, 0u, 1u)
 DECL_OPT_REC(g_opt_pb_m2, STR_SYN_PB_LARGE,     STR_SYN_PB_FOCUS_G, 0u, 0u, 2u)
 
-/* Live-view framing mask options (0=Off, 1=4:3, 2=1:1, 3=2.35:1) */
-DECL_OPT_REC(g_opt_mask_m0, STR_SYN_SFX_MODE_OFF, STR_SYN_MASK_G, 0u, 0u, 0u)
-DECL_OPT_REC(g_opt_mask_m1, STR_SYN_MASK_43,      STR_SYN_MASK_G, 0u, 0u, 1u)
-DECL_OPT_REC(g_opt_mask_m2, STR_SYN_MASK_11,      STR_SYN_MASK_G, 0u, 0u, 2u)
-DECL_OPT_REC(g_opt_mask_m3, STR_SYN_MASK_235,     STR_SYN_MASK_G, 0u, 0u, 3u)
-
 /* V1.77: 5GHz Wi-Fi (0=关闭, 1=自动, 2/3/4/5 = 信道 36/44/149/161) */
 DECL_OPT_REC(g_opt_wifi5g_m0, STR_SYN_SFX_MODE_OFF, STR_SYN_WIFI5G_G, 0u, 0u, 0u)
 DECL_OPT_REC(g_opt_wifi5g_m1, STR_SYN_WIFI5G_AUTO,  STR_SYN_WIFI5G_G, 0u, 0u, 1u)
@@ -879,11 +863,6 @@ DECL_OPT_REC(g_opt_dcal_off, SONY_STR_OFF, STR_SYN_DCAL_ENABLE_G, SONY_ICON_OFF,
 DECL_OPT_REC(g_opt_pbwave_m0, STR_SYN_SFX_MODE_OFF,  STR_SYN_PBWAVE_G, 0u, 0u, 0u)
 DECL_OPT_REC(g_opt_pbwave_m1, STR_SYN_PBWAVE_GREEN,  STR_SYN_PBWAVE_G, 0u, 0u, 1u)
 DECL_OPT_REC(g_opt_pbwave_m2, STR_SYN_PBWAVE_WHITE,  STR_SYN_PBWAVE_G, 0u, 0u, 2u)
-
-/* Live-view framing mask display style options (0=Semi, 1=Solid, 2=Line) */
-DECL_OPT_REC(g_opt_mstyle_m0, STR_SYN_MASK_STYLE_SEMI,  STR_SYN_MASK_STYLE_G, 0u, 0u, 0u)
-DECL_OPT_REC(g_opt_mstyle_m1, STR_SYN_MASK_STYLE_SOLID, STR_SYN_MASK_STYLE_G, 0u, 0u, 1u)
-DECL_OPT_REC(g_opt_mstyle_m2, STR_SYN_MASK_STYLE_LINE,  STR_SYN_MASK_STYLE_G, 0u, 0u, 2u)
 
 /* Shutter SFX mode options (0=Off, 1=Mech, 2=EShut, 3=Both) */
 DECL_OPT_REC(g_opt_sfx_m0, STR_SYN_SFX_MODE_OFF,   STR_SYN_SFX_EN_G, 0u, 0u, A7R3_SFX_MODE_OFF)
@@ -979,12 +958,6 @@ static void *g_pb_mode_ptrs[3]   = {
     &g_pb_mode_nodes[0], &g_pb_mode_nodes[1], &g_pb_mode_nodes[2]
 };
 
-static struct cmn_setting_node g_mask_mode_nodes[4];
-static void *g_mask_mode_ptrs[4] = {
-    &g_mask_mode_nodes[0], &g_mask_mode_nodes[1],
-    &g_mask_mode_nodes[2], &g_mask_mode_nodes[3]
-};
-
 /* V1.77: 5GHz Wi-Fi 六档 */
 static struct cmn_setting_node g_wifi5g_nodes[6];
 static void *g_wifi5g_ptrs[6] = {
@@ -1001,11 +974,6 @@ static struct cmn_setting_node g_sub_pbe_nodes[2];
 static void *g_sub_pbe_ptrs[2] = { &g_sub_pbe_nodes[0], &g_sub_pbe_nodes[1] };
 static struct cmn_setting_node g_sub_pbe_page;
 static void *g_sub_pbe_page_ptrs[1] = { &g_sub_pbe_page };
-
-static struct cmn_setting_node g_mstyle_nodes[3];
-static void *g_mstyle_ptrs[3] = {
-    &g_mstyle_nodes[0], &g_mstyle_nodes[1], &g_mstyle_nodes[2]
-};
 
 static struct cmn_setting_node g_sfx_mode_nodes[4];
 static void *g_sfx_mode_ptrs[4]  = {
@@ -1032,16 +1000,10 @@ static void *g_p1_ptrs[6] = {
     &g_p1_nodes[3], &g_p1_nodes[4], &g_p1_nodes[5]
 };
 
-static struct cmn_setting_node g_p2_nodes[6];
-static void *g_p2_ptrs[6] = {
-    &g_p2_nodes[0], &g_p2_nodes[1], &g_p2_nodes[2], &g_p2_nodes[3], &g_p2_nodes[4], &g_p2_nodes[5]
+static struct cmn_setting_node g_p2_nodes[5];
+static void *g_p2_ptrs[5] = {
+    &g_p2_nodes[0], &g_p2_nodes[1], &g_p2_nodes[2], &g_p2_nodes[3], &g_p2_nodes[4]
 };
-
-/* V1.81: frame-mask sub-menu (2 rows, one page) */
-static struct cmn_setting_node g_sub_mask_nodes[2];
-static void *g_sub_mask_ptrs[2] = { &g_sub_mask_nodes[0], &g_sub_mask_nodes[1] };
-static struct cmn_setting_node g_sub_mask_page;
-static void *g_sub_mask_page_ptrs[1] = { &g_sub_mask_page };
 
 /* 第 3 页：LUT 四项（子菜单 / SD 卡包 / 风格 / 刷新） */
 static struct cmn_setting_node g_p3_nodes[6];
@@ -1202,10 +1164,6 @@ DECL_SA_OPT_ARENA(g_sa_reset_opt, 2);
 
 #undef DECL_SA_OPT_ARENA
 
-/* Dedicated physical-EV-dial-shield option nodes for page 5 (reuses on/off props). */
-static struct cmn_setting_node g_p5_evsh_opt_nodes[2];
-static void *g_p5_evsh_opt_ptrs[2] = { &g_p5_evsh_opt_nodes[0], &g_p5_evsh_opt_nodes[1] };
-
 static struct cmn_setting_prop_rec g_ar_ratio_opt_recs[A7R3_AR_RATIO_COUNT][8];
 static struct cmn_setting_props g_ar_ratio_opt_props[A7R3_AR_RATIO_COUNT];
 static struct cmn_setting_node g_ar_ratio_opt_nodes[A7R3_AR_RATIO_COUNT];
@@ -1289,10 +1247,10 @@ static void *g_p4_ptrs[6] = {
     &g_p4_nodes[3], &g_p4_nodes[4], &g_p4_nodes[5]
 };
 
-static struct cmn_setting_node g_p5_nodes[6];
-static void *g_p5_ptrs[6] = {
+static struct cmn_setting_node g_p5_nodes[5];
+static void *g_p5_ptrs[5] = {
     &g_p5_nodes[0], &g_p5_nodes[1], &g_p5_nodes[2],
-    &g_p5_nodes[3], &g_p5_nodes[4], &g_p5_nodes[5]
+    &g_p5_nodes[3], &g_p5_nodes[4]
 };
 
 static struct cmn_setting_node g_page_nodes[5];
@@ -1358,8 +1316,6 @@ static void build_native_tree_nodes(unsigned node_vptr)
 
     for (i = 0u; i < 8u; i++)
         zero_node(&g_opt_nodes_onoff[i], node_vptr, NULL, 0, onoff_props[i]);
-    zero_node(&g_p5_evsh_opt_nodes[0], node_vptr, NULL, 0, onoff_props[0]);
-    zero_node(&g_p5_evsh_opt_nodes[1], node_vptr, NULL, 0, onoff_props[1]);
 
     zero_node(&g_pb_mode_nodes[0], node_vptr, NULL, 0, &g_opt_pb_m0_props);
     zero_node(&g_pb_mode_nodes[1], node_vptr, NULL, 0, &g_opt_pb_m1_props);
@@ -1373,10 +1329,6 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_sub_pbe_nodes[1], node_vptr, g_pbwave_ptrs,  3, &g_pbwave_props);
     zero_node(&g_sub_pbe_page, node_vptr, g_sub_pbe_ptrs, 2, &g_subpage_props);
 
-    zero_node(&g_mask_mode_nodes[0], node_vptr, NULL, 0, &g_opt_mask_m0_props);
-    zero_node(&g_mask_mode_nodes[1], node_vptr, NULL, 0, &g_opt_mask_m1_props);
-    zero_node(&g_mask_mode_nodes[2], node_vptr, NULL, 0, &g_opt_mask_m2_props);
-    zero_node(&g_mask_mode_nodes[3], node_vptr, NULL, 0, &g_opt_mask_m3_props);
 
     zero_node(&g_wifi5g_nodes[0], node_vptr, NULL, 0, &g_opt_wifi5g_m0_props);
     zero_node(&g_wifi5g_nodes[1], node_vptr, NULL, 0, &g_opt_wifi5g_m1_props);
@@ -1385,9 +1337,6 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_wifi5g_nodes[4], node_vptr, NULL, 0, &g_opt_wifi5g_m4_props);
     zero_node(&g_wifi5g_nodes[5], node_vptr, NULL, 0, &g_opt_wifi5g_m5_props);
 
-    zero_node(&g_mstyle_nodes[0], node_vptr, NULL, 0, &g_opt_mstyle_m0_props);
-    zero_node(&g_mstyle_nodes[1], node_vptr, NULL, 0, &g_opt_mstyle_m1_props);
-    zero_node(&g_mstyle_nodes[2], node_vptr, NULL, 0, &g_opt_mstyle_m2_props);
 
     zero_node(&g_sfx_mode_nodes[0], node_vptr, NULL, 0, &g_opt_sfx_m0_props);
     zero_node(&g_sfx_mode_nodes[1], node_vptr, NULL, 0, &g_opt_sfx_m1_props);
@@ -1597,11 +1546,6 @@ static void build_native_tree_nodes(unsigned node_vptr)
     /* V1.73: read-only version row (no child options) */
     zero_node(&g_p2_nodes[4], node_vptr, NULL, 0, &g_p2_ver_props);
 
-    zero_node(&g_p2_nodes[5], node_vptr, g_sub_mask_page_ptrs, 1, &g_sub_mask_root_props);
-    zero_node(&g_sub_mask_nodes[0], node_vptr, g_mask_mode_ptrs, 4, &g_p2_mask_props);
-    zero_node(&g_sub_mask_nodes[1], node_vptr, g_mstyle_ptrs, 3, &g_p2_mstyle_props);
-    zero_node(&g_sub_mask_page, node_vptr, g_sub_mask_ptrs, 2, &g_subpage_props);
-
     /* page 3: LUT 参数与浮窗子菜单 / SD 卡 LUT 包 / LUT 风格 / 刷新 SD 卡 LUT 包 */
     zero_node(&g_p3_nodes[0], node_vptr, g_sub_lut_page_ptrs, 2, &g_sub_lut_root_props);
     zero_node(&g_p3_nodes[1], node_vptr, g_lut_pack_ptrs, A7R3_LUT_MAX_PACKS + 1, &g_p3_lut_pack_props);
@@ -1705,8 +1649,8 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_p4_nodes[5], node_vptr, NULL, 0, &g_sa_stop_all_props);
     zero_node(&g_page_nodes[3], node_vptr, g_p4_ptrs, 6, &g_page4_props);
 
-    zero_node(&g_p5_nodes[0], node_vptr, g_ev_hold_opt_ptrs, A7R3_EV_HOLD_COUNT, &g_ev_hold_row_props);
-    zero_node(&g_p5_nodes[1], node_vptr, g_p5_evsh_opt_ptrs, 2, &g_p5_evsh_row_props);
+    zero_node(&g_p5_nodes[0], node_vptr, g_sub_ar_page_ptrs, 2, &g_sub_ar_root_props);
+    zero_node(&g_p5_nodes[1], node_vptr, g_ev_hold_opt_ptrs, A7R3_EV_HOLD_COUNT, &g_ev_hold_row_props);
     zero_node(&g_p5_nodes[2], node_vptr, g_cfg_auto_opt_ptrs, 2, &g_cfg_auto_row_props);
     zero_node(&g_p5_nodes[3], node_vptr, NULL, 0, &g_cfg_save_row_props);
     zero_node(&g_p5_nodes[4], node_vptr, g_sa_reset_opt_ptrs, 2, &g_sa_reset_row_props);
@@ -1721,13 +1665,9 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_sub_ar_p2_nodes[2], node_vptr, NULL, 0, &g_ar_status_row_props);
     zero_node(&g_sub_ar_pages[1], node_vptr, g_sub_ar_p2_ptrs, 3, &g_subpage_props);
 
-    zero_node(&g_p5_nodes[5], node_vptr, g_sub_ar_page_ptrs, 2, &g_sub_ar_root_props);
-    zero_node(&g_page_nodes[4], node_vptr, g_p5_ptrs, 6, &g_page5_props);
+    zero_node(&g_page_nodes[4], node_vptr, g_p5_ptrs, 5, &g_page5_props);
 
     zero_node(&g_page_nodes[0], node_vptr, g_p1_ptrs, 6, &g_page1_props);
-    /* Hide legacy standalone framing-mask entry (g_p2_nodes[5]) from page 2:
-     * its preview controls now live inside "Aspect Ratio & JPEG Size". The
-     * nodes above stay initialized so static tables remain valid. */
     zero_node(&g_page_nodes[1], node_vptr, g_p2_ptrs, 5, &g_page2_props);
     zero_node(&g_page_nodes[2], node_vptr, g_p3_ptrs, 6, &g_page3_props);
 
@@ -2067,27 +2007,27 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
             : "未找到滤镜包，请把 *.bin 放到卡的 /LUT/ 目录";
     case STR_SYN_LUT_SEL_T:   return "自定义 LUT 风格";
     case STR_SYN_LUT_SEL_G:
-        return a7r3_lut_is_ready()
+        return a7r3_lut_get_abi() > 0
             ? "在取景与直出JPEG实时应用 SD 卡 /LUT/ 或 /ZVC/ 滤镜包"
-            : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
+            : "未加载 a7r3_fl4.ko 内核模块，LUT 切换不生效";
     case STR_SYN_LUT_STR_T:   return "LUT 强度";
     case STR_SYN_LUT_STR_G:
-        return a7r3_lut_is_ready() ? "调整当前 LUT 与原厂色彩的混合强度 (10%-200%)" : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
+        return a7r3_lut_get_abi() > 0 ? "调整当前 LUT 与原厂色彩的混合强度 (10%-200%)" : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
     case STR_SYN_LUT_CON_T:   return "LUT 对比度";
     case STR_SYN_LUT_CON_G:
-        return a7r3_lut_is_ready() ? "调整 LUT 色调对比度微调 (-6 至 +6)" : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
+        return a7r3_lut_get_abi() > 0 ? "调整 LUT 色调对比度微调 (-6 至 +6)" : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
     case STR_SYN_LUT_SAT_T:   return "LUT 饱和度";
     case STR_SYN_LUT_SAT_G:
-        return a7r3_lut_is_ready() ? "调整 LUT 色彩饱和度微调 (-6 至 +6)" : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
+        return a7r3_lut_get_abi() > 0 ? "调整 LUT 色彩饱和度微调 (-6 至 +6)" : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
     case STR_SYN_LUT_FADE_T:  return "LUT 褪色";
     case STR_SYN_LUT_FADE_G:
-        return a7r3_lut_is_ready() ? "提升暗部黑位营造胶片褪色感 (0 至 9)" : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
+        return a7r3_lut_get_abi() > 0 ? "提升暗部黑位营造胶片褪色感 (0 至 9)" : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
     case STR_SYN_LUT_HI_T:    return "LUT 高光";
     case STR_SYN_LUT_HI_G:
-        return a7r3_lut_is_ready() ? "调整 LUT 的高光滚降 (-6 至 +6)" : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
+        return a7r3_lut_get_abi() > 0 ? "调整 LUT 的高光滚降 (-6 至 +6)" : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
     case STR_SYN_LUT_SH_T:    return "LUT 阴影";
     case STR_SYN_LUT_SH_G:
-        return a7r3_lut_is_ready() ? "调整 LUT 的阴影抬升 (-6 至 +6)" : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
+        return a7r3_lut_get_abi() > 0 ? "调整 LUT 的阴影抬升 (-6 至 +6)" : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
     /* V1.50: live-view sidebar */
     case STR_SYN_LUTVIEW_OPEN_T: return "打开实时 LUT 浮窗";
     case STR_SYN_LUTVIEW_OPEN_G:
@@ -2123,12 +2063,18 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
         return g_ver_title;
     }
     case STR_SYN_VER_G: {
-        unsigned pos = append_cstr(g_ver_guide, 0u, (unsigned)sizeof(g_ver_guide), "内核 ABI ");
+        unsigned pos = append_cstr(g_ver_guide, 0u, (unsigned)sizeof(g_ver_guide),
+                                   a7r3_lut_get_abi() > 0 ? "内核已装载 ABI " : "内核未装载(ABI ");
         pos = append_uint(g_ver_guide, pos, (unsigned)sizeof(g_ver_guide),
                           (unsigned)a7r3_lut_get_abi());
-        pos = append_cstr(g_ver_guide, pos, (unsigned)sizeof(g_ver_guide), " · 菜单触摸");
+        if (a7r3_lut_get_abi() <= 0)
+            pos = append_cstr(g_ver_guide, pos, (unsigned)sizeof(g_ver_guide), ")");
+        pos = append_cstr(g_ver_guide, pos, (unsigned)sizeof(g_ver_guide), " · 触摸");
+        pos = append_cstr(g_ver_guide, pos, (unsigned)sizeof(g_ver_guide),
+                          a7r3_menu_touch_get_enabled() ? "开" : "关");
+        pos = append_cstr(g_ver_guide, pos, (unsigned)sizeof(g_ver_guide), " · 画幅预览");
         append_cstr(g_ver_guide, pos, (unsigned)sizeof(g_ver_guide),
-                    a7r3_menu_touch_get_enabled() ? "开" : "关");
+                    a7r3_frame_mask_is_ready() && a7r3_frame_mask_get_enabled() ? "开" : "关");
         return g_ver_guide;
     }
     case STR_SYN_BULB_T:      return "B门 14-bit RAW";
@@ -2148,14 +2094,7 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
             : "UI 加速模块未就绪（钩子未装上），当前不可用";
     case STR_SYN_LUT_SCAN_T:  return "刷新SD卡LUT包";
     case STR_SYN_LUT_SCAN_G:
-        return a7r3_lut_is_ready() ? "扫描卡1/卡2 /LUT/ 与 /ZVC/ 目录下的 LUT 滤镜包" : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
-    case STR_SYN_MASK_T:            return "实时取景画幅遮罩";
-    case STR_SYN_MASK_G:            return "在实时取景画面叠加 4:3、1:1 或 2.35:1 构图遮罩";
-    case STR_SYN_MASK_43:           return "4:3";
-    case STR_SYN_MASK_11:           return "1:1";
-    case STR_SYN_MASK_235:          return "2.35:1";
-    case STR_SYN_MASK_STYLE_T:      return "遮罩显示样式";
-    case STR_SYN_MASK_STYLE_G:      return "设置画幅遮罩的显示风格：半透明黑边、纯黑遮罩或仅显示框线";
+        return a7r3_lut_get_abi() > 0 ? "扫描卡1/卡2 /LUT/ 与 /ZVC/ 目录下的 LUT 滤镜包" : "未加载 a7r3_fl4.ko 内核模块，当前不可用";
     case STR_SYN_MASK_STYLE_SEMI:   return "半透明";
     case STR_SYN_MASK_STYLE_SOLID:  return "纯黑";
     case STR_SYN_MASK_STYLE_LINE:   return "仅框线";
@@ -2189,6 +2128,8 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     /* V1.82: LUT Detail (PP Detail group). */
     case STR_SYN_LUTDET_T:     return "LUT细节";
     case STR_SYN_LUTDET_G:
+        if (a7r3_lut_get_abi() <= 0)
+            return "未加载 a7r3_fl4.ko 内核模块，LUT 细节不可用";
         if (!a7r3_lut_is_ready())
             return "LUT 模块未就绪，当前不可用";
         if (a7r3_lut_get_selected() <= 0)
@@ -2305,7 +2246,7 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     case STR_SYN_SA_RESET_G:       return "仅恢复本扩展拍摄辅助菜单默认参数（不清焦点记忆 A/B、不改机身参数）";
     case STR_SYN_AR_SUB_T:         return "原生画幅与 JPEG 尺寸";
     case STR_SYN_AR_RATIO_T:       return "目标画幅比例";
-    case STR_SYN_AR_RATIO_G:       return "纯内存后台生成真实裁剪尺寸 JPEG（非遮罩）；原片保留，不写 Flash";
+    case STR_SYN_AR_RATIO_G:       return "裁切与取景预览共用此比例；后台生成真实像素尺寸 JPEG，原片保留、不写 Flash";
     case STR_SYN_AR_AUTO_T:        return "新拍照片自动输出";
     case STR_SYN_AR_AUTO_G:        return "开启后自动后台裁切新拍 JPEG；需 JPEG 或 RAW+JPEG 格式";
     case STR_SYN_AR_QUAL_T:        return "输出 JPEG 画质";
@@ -2665,12 +2606,6 @@ static int mgr_get_value_hook(void *mgr, int proc_id, int *out_val)
         case PROC_ID_EXT_RESET_ALL:
             *out_val = 0;   /* 弹窗默认停在「取消」 */
             return 1;
-        case PROC_ID_EXT_FRAME_MASK:
-            *out_val = a7r3_frame_mask_get_ratio();
-            return 1;
-        case PROC_ID_EXT_FRAME_MASK_STYLE:
-            *out_val = a7r3_frame_mask_get_style();
-            return 1;
         case PROC_ID_EXT_WIFI5G:
             *out_val = a7r3_wifi5g_get_mode();
             return 1;
@@ -2851,12 +2786,6 @@ static int mgr_set_value_hook(void *mgr, int proc_id, int val)
             return 1;
         case PROC_ID_EXT_SFX_RESCAN:
             return 1;
-        case PROC_ID_EXT_FRAME_MASK:
-            a7r3_frame_mask_set_ratio(val);
-            return 1;
-        case PROC_ID_EXT_FRAME_MASK_STYLE:
-            a7r3_frame_mask_set_style(val);
-            return 1;
         case PROC_ID_EXT_WIFI5G:
             a7r3_wifi5g_set_mode(val);
             return 1;
@@ -3013,11 +2942,9 @@ static int mgr_is_grayout_hook(void *mgr, int proc_id)
         return !a7r3_ev_dial_is_ready();
     if (is_sa_proc(proc_id))
         return sa_grayout_for_proc(proc_id);
-    if ((proc_id == PROC_ID_EXT_FRAME_MASK || proc_id == PROC_ID_EXT_FRAME_MASK_STYLE) &&
-        !a7r3_frame_mask_is_ready())
-        return 1;
-    if (proc_id == PROC_ID_EXT_AR_MST)
-        return a7r3_frame_mask_get_enabled() ? 0 : 1;
+    if (proc_id == PROC_ID_EXT_AR_PREV || proc_id == PROC_ID_EXT_AR_MST)
+        return !a7r3_frame_mask_is_ready() ||
+               (proc_id == PROC_ID_EXT_AR_MST && !a7r3_frame_mask_get_enabled());
     if (is_ext_proc(proc_id))
         return 0;
     return g_real_is_grayout(mgr, proc_id);
@@ -3047,11 +2974,9 @@ static int mgr_is_grayout_val_hook(void *mgr, int proc_id, int val)
         return !a7r3_ev_dial_is_ready();
     if (is_sa_proc(proc_id))
         return sa_grayout_for_proc(proc_id);
-    if ((proc_id == PROC_ID_EXT_FRAME_MASK || proc_id == PROC_ID_EXT_FRAME_MASK_STYLE) &&
-        !a7r3_frame_mask_is_ready())
-        return 1;
-    if (proc_id == PROC_ID_EXT_AR_MST)
-        return a7r3_frame_mask_get_enabled() ? 0 : 1;
+    if (proc_id == PROC_ID_EXT_AR_PREV || proc_id == PROC_ID_EXT_AR_MST)
+        return !a7r3_frame_mask_is_ready() ||
+               (proc_id == PROC_ID_EXT_AR_MST && !a7r3_frame_mask_get_enabled());
     if (is_ext_proc(proc_id))
         return 0;
     return g_real_is_grayout_val(mgr, proc_id, val);

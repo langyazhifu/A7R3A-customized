@@ -1349,7 +1349,11 @@ static void mask_clear_rects(const struct a7r3_fb_mask_rect *rects, int n)
     a7r3_dsb();
 }
 
-/* Sample points inside the bars: if native cleared OSD back to 0, repaint. */
+/* Sample points inside the bars across all three physical planes.
+ * A pixel is healthy when it is our own color (col) or native OSD text drawn
+ * over us; a 0 means the native layer cleared the screen and we must repaint.
+ * Checking g_ren_va as well catches a cleared render plane even when both flip
+ * buffers still hold our bars. */
 static int mask_intact(void)
 {
     unsigned k;
@@ -1359,7 +1363,8 @@ static int mask_intact(void)
         const struct a7r3_fb_mask_rect *r = &g_m_cur[k % (unsigned)g_m_cur_n];
         unsigned fx = (2u * k + 5u) % 16u;
         unsigned fy = ((k * 7u + 5u) % 16u) + 1u;
-        unsigned sx, sy;
+        unsigned sx, sy, io, mi;
+        uint16_t ca, cb, cr;
         sx = (unsigned)r->x + (((fx + 1u) * (unsigned)r->w) >> 5);
         sy = (unsigned)r->y + ((fy * (unsigned)r->h) >> 5);
         if (sx >= (unsigned)r->x + (unsigned)r->w)
@@ -1368,7 +1373,13 @@ static int mask_intact(void)
             sy = (unsigned)r->y;
         if (sx >= A7R3_FB_W || sy >= A7R3_FB_H)
             continue;
-        if (g_flip_va[sy * A7R3_FB_W + sx] == 0 || g_flip_vb[sy * A7R3_FB_W + sx] == 0)
+        io = sy * A7R3_FB_W + sx;
+        mi = a7r3_morton_index(sx, sy);
+        ca = g_flip_va[io]; cb = g_flip_vb[io]; cr = g_ren_va[mi];
+        /* 0 = native cleared the plane; repaint.  Any non-zero value is either
+         * our bar (col) or native text/icon drawn over it, which we must not
+         * overwrite by force. */
+        if (ca == 0 || cb == 0 || cr == 0)
             return 0;
     }
     return 1;
@@ -1410,7 +1421,7 @@ static void mask_tick_locked(void)
         g_m_painted = 0;
         return;
     }
-    if (g_m_painted && g_m_paint_age < 24u && mask_intact()) {
+    if (g_m_painted && g_m_paint_age < 40u && mask_intact()) {
         g_m_paint_age++;
         return;
     }

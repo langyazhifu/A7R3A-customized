@@ -163,7 +163,7 @@ void a7r3_frame_mask_tick(void)
 
 int a7r3_frame_mask_is_ready(void)
 {
-    return a7r3_fb_is_open();
+    return g_installed && a7r3_fb_is_open();
 }
 
 int a7r3_frame_mask_install(void)
@@ -221,17 +221,6 @@ void a7r3_frame_mask_reset_defaults(void)
     g_prev_on = 1;
     g_style = FM_STYLE_SEMI;
     a7r3_dsb();
-}
-
-/* Legacy compat. */
-void a7r3_frame_mask_set_ratio(int ratio)
-{
-    a7r3_frame_mask_set_enabled(ratio > 0 ? 1 : 0);
-}
-
-int a7r3_frame_mask_get_ratio(void)
-{
-    return g_prev_on ? a7r3_aspect_crop_get_ratio() : 0;
 }
 
 unsigned long a7r3_frame_mask_stat(int idx)

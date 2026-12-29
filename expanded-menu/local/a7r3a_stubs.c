@@ -21,8 +21,6 @@ WEAK void a7r3_gesture_tick(void) {}
 WEAK int  a7r3_frame_mask_is_ready(void) { return 0; }
 WEAK int  a7r3_frame_mask_install(void) { return -1; }
 WEAK void a7r3_frame_mask_remove(void) {}
-WEAK void a7r3_frame_mask_set_ratio(int ratio) { (void)ratio; }
-WEAK int  a7r3_frame_mask_get_ratio(void) { return 0; }
 WEAK void a7r3_frame_mask_set_style(int style) { (void)style; }
 WEAK int  a7r3_frame_mask_get_style(void) { return 0; }
 WEAK void a7r3_frame_mask_tick(void) {}
