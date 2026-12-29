@@ -26,6 +26,10 @@ int  a7r3_pb_focus_allow_stamp(void);
 /* Context query for gesture module: 1 = single-photo playback, not enlarged. */
 int  a7r3_pb_focus_in_playback(void);
 
+/* Broad playback check for overlays that must never appear on playback screens:
+ * 1 if still-playback session active, single-pb base state, enlarge or movie-pb flag. */
+int  a7r3_pb_focus_in_any_playback(void);
+
 /* Context query for gesture module: 1 = enlarged playback (ViewZoomPb) active. */
 int  a7r3_pb_focus_in_enlarge(void);
 

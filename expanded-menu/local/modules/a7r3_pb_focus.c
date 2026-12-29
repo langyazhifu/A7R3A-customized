@@ -963,6 +963,21 @@ int a7r3_pb_focus_in_playback(void)
     return 1;
 }
 
+int a7r3_pb_focus_in_any_playback(void)
+{
+    unsigned st = 0u;
+    uint8_t enl = 0u, mov = 0u;
+    if (g_in_still_pb)
+        return 1;
+    if (read_pb_flags(&st, &enl, &mov)) {
+        if ((st & VU2_PB_BASE_MASK) == VU2_PB_BASE_SINGLE)
+            return 1;
+        if (enl != 0u || mov != 0u)
+            return 1;
+    }
+    return 0;
+}
+
 int a7r3_pb_focus_in_enlarge(void)
 {
     unsigned st;

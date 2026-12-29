@@ -165,7 +165,9 @@ extern volatile unsigned long g_a7r3a_res;
 #define PROC_ID_EXT_AR_QUAL           0x7f67
 #define PROC_ID_EXT_AR_CROP_NOW       0x7f68
 #define PROC_ID_EXT_AR_STATUS         0x7f69
-#define PROC_ID_EXT_MAX               0x7f69
+#define PROC_ID_EXT_AR_PREV           0x7f6a
+#define PROC_ID_EXT_AR_MST            0x7f6b
+#define PROC_ID_EXT_MAX               0x7f6b
 
 /* Custom synthetic string resource IDs */
 #define STR_SYN_BASE              0x7f010000u
@@ -468,6 +470,10 @@ extern volatile unsigned long g_a7r3a_res;
 #define STR_SYN_AR_STATUS_G       0x7f01049bu
 #define STR_SYN_AR_RATIO_BASE     0x7f0104a0u /* 10 items: 0x4a0..0x4a9 */
 #define STR_SYN_AR_QUAL_BASE      0x7f0104b0u /* 3 items: 0x4b0..0x4b2 */
+#define STR_SYN_AR_PREV_T         0x7f0104c0u
+#define STR_SYN_AR_PREV_G         0x7f0104c1u
+#define STR_SYN_AR_MST_T          0x7f0104c2u
+#define STR_SYN_AR_MST_G          0x7f0104c3u
 
 static const char *const g_dcal_lvl_labels[61] = {
     "-30", "-29", "-28", "-27", "-26", "-25", "-24", "-23", "-22", "-21", "-20", "-19", "-18", "-17", "-16", "-15", "-14", "-13", "-12", "-11", "-10", "-9", "-8", "-7", "-6", "-5", "-4", "-3", "-2", "-1", "+0", "+1", "+2", "+3", "+4", "+5", "+6", "+7", "+8", "+9", "+10", "+11", "+12", "+13", "+14", "+15", "+16", "+17", "+18", "+19", "+20", "+21", "+22", "+23", "+24", "+25", "+26", "+27", "+28", "+29", "+30",
@@ -777,6 +783,8 @@ DECL_TOGGLE_ITEM(g_ar_auto_row, STR_SYN_AR_AUTO_T, STR_SYN_AR_AUTO_G, PROC_ID_EX
 DECL_TOGGLE_ITEM(g_ar_qual_row, STR_SYN_AR_QUAL_T, STR_SYN_AR_QUAL_G, PROC_ID_EXT_AR_QUAL)
 DECL_EXEC_ITEM  (g_ar_now_row, STR_SYN_AR_NOW_T, STR_SYN_AR_NOW_G, PROC_ID_EXT_AR_CROP_NOW)
 DECL_EXEC_ITEM  (g_ar_status_row, STR_SYN_AR_STATUS_T, STR_SYN_AR_STATUS_G, PROC_ID_EXT_AR_STATUS)
+DECL_TOGGLE_ITEM(g_ar_prev_row, STR_SYN_AR_PREV_T, STR_SYN_AR_PREV_G, PROC_ID_EXT_AR_PREV)
+DECL_TOGGLE_ITEM(g_ar_mst_row, STR_SYN_AR_MST_T, STR_SYN_AR_MST_G, PROC_ID_EXT_AR_MST)
 
 /* V1.81: screen calibration rows (menu pages 1/2) */
 DECL_TOGGLE_ITEM(g_dcal_enable, STR_SYN_DCAL_ENABLE_T, STR_SYN_DCAL_ENABLE_G, PROC_ID_EXT_DCAL_ENABLE)
@@ -1213,13 +1221,27 @@ static struct cmn_setting_props g_ar_auto_opt_props[2];
 static struct cmn_setting_node g_ar_auto_opt_nodes[2];
 static void *g_ar_auto_opt_ptrs[2];
 
-static struct cmn_setting_node g_sub_ar_nodes[5];
-static void *g_sub_ar_ptrs[5] = {
-    &g_sub_ar_nodes[0], &g_sub_ar_nodes[1], &g_sub_ar_nodes[2],
-    &g_sub_ar_nodes[3], &g_sub_ar_nodes[4]
+static struct cmn_setting_prop_rec g_ar_prev_opt_recs[2][8];
+static struct cmn_setting_props g_ar_prev_opt_props[2];
+static struct cmn_setting_node g_ar_prev_opt_nodes[2];
+static void *g_ar_prev_opt_ptrs[2];
+
+static struct cmn_setting_prop_rec g_ar_mst_opt_recs[3][8];
+static struct cmn_setting_props g_ar_mst_opt_props[3];
+static struct cmn_setting_node g_ar_mst_opt_nodes[3];
+static void *g_ar_mst_opt_ptrs[3];
+
+static struct cmn_setting_node g_sub_ar_p1_nodes[4];
+static void *g_sub_ar_p1_ptrs[4] = {
+    &g_sub_ar_p1_nodes[0], &g_sub_ar_p1_nodes[1],
+    &g_sub_ar_p1_nodes[2], &g_sub_ar_p1_nodes[3]
 };
-static struct cmn_setting_node g_sub_ar_page;
-static void *g_sub_ar_page_ptrs[1] = { &g_sub_ar_page };
+static struct cmn_setting_node g_sub_ar_p2_nodes[3];
+static void *g_sub_ar_p2_ptrs[3] = {
+    &g_sub_ar_p2_nodes[0], &g_sub_ar_p2_nodes[1], &g_sub_ar_p2_nodes[2]
+};
+static struct cmn_setting_node g_sub_ar_pages[2];
+static void *g_sub_ar_page_ptrs[2] = { &g_sub_ar_pages[0], &g_sub_ar_pages[1] };
 
 static struct cmn_setting_node g_sub_sa_dof_nodes[5];
 static void *g_sub_sa_dof_ptrs[5] = {
@@ -1486,6 +1508,12 @@ static void build_native_tree_nodes(unsigned node_vptr)
     init_seq_opt_table(node_vptr, g_ar_auto_opt_recs, g_ar_auto_opt_props,
                        g_ar_auto_opt_nodes, g_ar_auto_opt_ptrs,
                        2u, STR_SYN_SA_ONOFF_BASE, STR_SYN_AR_AUTO_G);
+    init_seq_opt_table(node_vptr, g_ar_prev_opt_recs, g_ar_prev_opt_props,
+                       g_ar_prev_opt_nodes, g_ar_prev_opt_ptrs,
+                       2u, STR_SYN_SA_ONOFF_BASE, STR_SYN_AR_PREV_G);
+    init_seq_opt_table(node_vptr, g_ar_mst_opt_recs, g_ar_mst_opt_props,
+                       g_ar_mst_opt_nodes, g_ar_mst_opt_ptrs,
+                       3u, STR_SYN_MASK_STYLE_SEMI, STR_SYN_AR_MST_G);
 
     /* V1.82: LUT Detail option tables (Level/Mode/VH/BW/Limit/Crisp/Hi). */
     init_seq_opt_table(node_vptr,
@@ -1683,18 +1711,24 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_p5_nodes[3], node_vptr, NULL, 0, &g_cfg_save_row_props);
     zero_node(&g_p5_nodes[4], node_vptr, g_sa_reset_opt_ptrs, 2, &g_sa_reset_row_props);
 
-    zero_node(&g_sub_ar_nodes[0], node_vptr, g_ar_ratio_opt_ptrs, A7R3_AR_RATIO_COUNT, &g_ar_ratio_row_props);
-    zero_node(&g_sub_ar_nodes[1], node_vptr, g_ar_auto_opt_ptrs, 2, &g_ar_auto_row_props);
-    zero_node(&g_sub_ar_nodes[2], node_vptr, g_ar_qual_opt_ptrs, 3, &g_ar_qual_row_props);
-    zero_node(&g_sub_ar_nodes[3], node_vptr, NULL, 0, &g_ar_now_row_props);
-    zero_node(&g_sub_ar_nodes[4], node_vptr, NULL, 0, &g_ar_status_row_props);
-    zero_node(&g_sub_ar_page, node_vptr, g_sub_ar_ptrs, 5, &g_subpage_props);
+    zero_node(&g_sub_ar_p1_nodes[0], node_vptr, g_ar_ratio_opt_ptrs, A7R3_AR_RATIO_COUNT, &g_ar_ratio_row_props);
+    zero_node(&g_sub_ar_p1_nodes[1], node_vptr, g_ar_prev_opt_ptrs, 2, &g_ar_prev_row_props);
+    zero_node(&g_sub_ar_p1_nodes[2], node_vptr, g_ar_mst_opt_ptrs, 3, &g_ar_mst_row_props);
+    zero_node(&g_sub_ar_p1_nodes[3], node_vptr, g_ar_auto_opt_ptrs, 2, &g_ar_auto_row_props);
+    zero_node(&g_sub_ar_pages[0], node_vptr, g_sub_ar_p1_ptrs, 4, &g_subpage_props);
+    zero_node(&g_sub_ar_p2_nodes[0], node_vptr, g_ar_qual_opt_ptrs, 3, &g_ar_qual_row_props);
+    zero_node(&g_sub_ar_p2_nodes[1], node_vptr, NULL, 0, &g_ar_now_row_props);
+    zero_node(&g_sub_ar_p2_nodes[2], node_vptr, NULL, 0, &g_ar_status_row_props);
+    zero_node(&g_sub_ar_pages[1], node_vptr, g_sub_ar_p2_ptrs, 3, &g_subpage_props);
 
-    zero_node(&g_p5_nodes[5], node_vptr, g_sub_ar_page_ptrs, 1, &g_sub_ar_root_props);
+    zero_node(&g_p5_nodes[5], node_vptr, g_sub_ar_page_ptrs, 2, &g_sub_ar_root_props);
     zero_node(&g_page_nodes[4], node_vptr, g_p5_ptrs, 6, &g_page5_props);
 
     zero_node(&g_page_nodes[0], node_vptr, g_p1_ptrs, 6, &g_page1_props);
-    zero_node(&g_page_nodes[1], node_vptr, g_p2_ptrs, 6, &g_page2_props);
+    /* Hide legacy standalone framing-mask entry (g_p2_nodes[5]) from page 2:
+     * its preview controls now live inside "Aspect Ratio & JPEG Size". The
+     * nodes above stay initialized so static tables remain valid. */
+    zero_node(&g_page_nodes[1], node_vptr, g_p2_ptrs, 5, &g_page2_props);
     zero_node(&g_page_nodes[2], node_vptr, g_p3_ptrs, 6, &g_page3_props);
 
     zero_node(&g_tab7_node, node_vptr, g_tab7_page_ptrs, 5, &g_tab7_props);
@@ -2279,6 +2313,10 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     case STR_SYN_AR_NOW_T:         return "立即裁切最近一张照片";
     case STR_SYN_AR_NOW_G:         return "立即按当前比例裁切 DCIM 最新 JPEG 并另存（原片保留）";
     case STR_SYN_AR_STATUS_T:      return "最近输出状态（只读）";
+    case STR_SYN_AR_PREV_T:        return "实时取景预览";
+    case STR_SYN_AR_PREV_G:        return "取景时按上方目标比例叠加构图参考（半透明叠层，不放大视频流）";
+    case STR_SYN_AR_MST_T:         return "预览遮罩样式";
+    case STR_SYN_AR_MST_G:         return "半透明黑边加细框线、纯黑遮罩或仅显示框线；预览关闭时此行不可调";
     case STR_SYN_SA_ONOFF_G:       return "选择「开启」或「关闭」后按确定生效";
     case STR_SYN_EV_HOLD_LIVE: {
         static const char *const k_hold_names[A7R3_EV_HOLD_COUNT] = {
@@ -2738,6 +2776,12 @@ static int mgr_get_value_hook(void *mgr, int proc_id, int *out_val)
         case PROC_ID_EXT_AR_QUAL:
             *out_val = a7r3_aspect_crop_get_qual_idx();
             return 1;
+        case PROC_ID_EXT_AR_PREV:
+            *out_val = a7r3_frame_mask_get_enabled() ? 1 : 0;
+            return 1;
+        case PROC_ID_EXT_AR_MST:
+            *out_val = a7r3_frame_mask_get_style();
+            return 1;
         case PROC_ID_EXT_CFG_SAVE_NOW:
         case PROC_ID_EXT_SA_RESET_DEFAULT:
             *out_val = 0;
@@ -2900,6 +2944,12 @@ static int mgr_set_value_hook(void *mgr, int proc_id, int val)
         case PROC_ID_EXT_AR_QUAL:
             a7r3_aspect_crop_set_qual_idx(val);
             return 1;
+        case PROC_ID_EXT_AR_PREV:
+            a7r3_frame_mask_set_enabled(val == 1 ? 1 : 0);
+            return 1;
+        case PROC_ID_EXT_AR_MST:
+            a7r3_frame_mask_set_style(val);
+            return 1;
         case PROC_ID_EXT_SA_RESET_DEFAULT:
             if (val == 1)
                 a7r3_shoot_assist_reset_defaults();
@@ -2966,6 +3016,8 @@ static int mgr_is_grayout_hook(void *mgr, int proc_id)
     if ((proc_id == PROC_ID_EXT_FRAME_MASK || proc_id == PROC_ID_EXT_FRAME_MASK_STYLE) &&
         !a7r3_frame_mask_is_ready())
         return 1;
+    if (proc_id == PROC_ID_EXT_AR_MST)
+        return a7r3_frame_mask_get_enabled() ? 0 : 1;
     if (is_ext_proc(proc_id))
         return 0;
     return g_real_is_grayout(mgr, proc_id);
@@ -2998,6 +3050,8 @@ static int mgr_is_grayout_val_hook(void *mgr, int proc_id, int val)
     if ((proc_id == PROC_ID_EXT_FRAME_MASK || proc_id == PROC_ID_EXT_FRAME_MASK_STYLE) &&
         !a7r3_frame_mask_is_ready())
         return 1;
+    if (proc_id == PROC_ID_EXT_AR_MST)
+        return a7r3_frame_mask_get_enabled() ? 0 : 1;
     if (is_ext_proc(proc_id))
         return 0;
     return g_real_is_grayout_val(mgr, proc_id, val);
@@ -3040,8 +3094,7 @@ static void do_reset_all(void)
     a7r3_dual_hud_set_enabled(0);
     a7r3_pb_focus_set_mode(0);
     a7r3_menu_touch_set_enabled(0);
-    a7r3_frame_mask_set_ratio(0);
-    a7r3_frame_mask_set_style(0);
+    a7r3_frame_mask_reset_defaults();
     a7r3_lut_reset();
     a7r3_lut_view_reset();
     a7r3_bulb14_reset();

@@ -38,6 +38,17 @@ static volatile unsigned g_pa_head;
 static volatile unsigned g_pa_tail;
 static volatile unsigned g_pa_budget;
 
+/* Geometric mask overlay state (defined below, reset in a7r3_fb_close). */
+static volatile int g_m_lock;
+static struct a7r3_fb_mask_rect g_m_req[A7R3_FB_MASK_MAX_RECTS];
+static volatile int g_m_req_n;
+static volatile int g_m_req_on;
+static struct a7r3_fb_mask_rect g_m_cur[A7R3_FB_MASK_MAX_RECTS];
+static int g_m_cur_n;
+static volatile int g_m_cur_on;
+static int g_m_painted;
+static unsigned g_m_paint_age;
+
 #define PB_PX_MAX 640u
 #define PB_SUPPRESS_GRACE_MS 300u  /* keep the reticle hidden briefly after a key
                                     * press even when nothing was drawn over it */
@@ -160,6 +171,11 @@ void a7r3_fb_close(void)
 {
     g_guard_active = 0;
     g_pack_ready = 0;
+    g_m_req_on = 0;
+    g_m_cur_on = 0;
+    g_m_painted = 0;
+    g_m_req_n = 0;
+    g_m_cur_n = 0;
     a7r3_dsb();
     if (g_ren_map) {
         a7r3_munmap(g_ren_map, 0x98000);
@@ -177,6 +193,11 @@ void a7r3_fb_close(void)
         g_mem_fd = -1;
     }
     g_fb_ok = 0;
+}
+
+int a7r3_fb_is_open(void)
+{
+    return g_fb_ok && g_flip_va != NULL && g_flip_vb != NULL && g_ren_va != NULL;
 }
 
 void a7r3_fb_pack_frame(const uint16_t *lin_rgba4444)
@@ -1267,6 +1288,223 @@ static void ov_tick_locked(void)
     g_ov_painted = 1;
 }
 
+/* ---- independent geometric rectangle mask overlay ----
+ * Safe coexistence with native OSD (same rules as ov):
+ *  - paint only over transparent pixels (0) or pixels that already equal our color
+ *    (so native icons/text drawn over us stay intact);
+ *  - clear to 0 only pixels that still hold our exact color (never writes back a
+ *    stale snapshot over native UI).
+ * Rects passed by our caller are disjoint so per-rect clear never clears another
+ * rect's different color. */
+static int mask_pending(void)
+{
+    return g_m_req_on || g_m_cur_on || g_m_painted;
+}
+
+static void mask_paint_rects(const struct a7r3_fb_mask_rect *rects, int n)
+{
+    int i;
+    for (i = 0; i < n; i++) {
+        unsigned rx = (unsigned)rects[i].x, ry = (unsigned)rects[i].y;
+        unsigned rw = (unsigned)rects[i].w, rh = (unsigned)rects[i].h;
+        uint16_t col = rects[i].color;
+        unsigned x, y;
+        for (y = ry; y < ry + rh; y++) {
+            unsigned io_row = y * A7R3_FB_W;
+            for (x = rx; x < rx + rw; x++) {
+                unsigned io = io_row + x;
+                unsigned mi = a7r3_morton_index(x, y);
+                uint16_t c;
+                c = g_flip_va[io];
+                if (c == 0 || c == col) g_flip_va[io] = col;
+                c = g_flip_vb[io];
+                if (c == 0 || c == col) g_flip_vb[io] = col;
+                c = g_ren_va[mi];
+                if (c == 0 || c == col) g_ren_va[mi] = col;
+            }
+        }
+    }
+    a7r3_dsb();
+}
+
+static void mask_clear_rects(const struct a7r3_fb_mask_rect *rects, int n)
+{
+    int i;
+    for (i = 0; i < n; i++) {
+        unsigned rx = (unsigned)rects[i].x, ry = (unsigned)rects[i].y;
+        unsigned rw = (unsigned)rects[i].w, rh = (unsigned)rects[i].h;
+        uint16_t col = rects[i].color;
+        unsigned x, y;
+        for (y = ry; y < ry + rh; y++) {
+            unsigned io_row = y * A7R3_FB_W;
+            for (x = rx; x < rx + rw; x++) {
+                unsigned io = io_row + x;
+                unsigned mi = a7r3_morton_index(x, y);
+                if (g_flip_va[io] == col) g_flip_va[io] = 0;
+                if (g_flip_vb[io] == col) g_flip_vb[io] = 0;
+                if (g_ren_va[mi] == col)  g_ren_va[mi] = 0;
+            }
+        }
+    }
+    a7r3_dsb();
+}
+
+/* Sample points inside the bars: if native cleared OSD back to 0, repaint. */
+static int mask_intact(void)
+{
+    unsigned k;
+    if (g_m_cur_n <= 0)
+        return 0;
+    for (k = 0u; k < 32u; k++) {
+        const struct a7r3_fb_mask_rect *r = &g_m_cur[k % (unsigned)g_m_cur_n];
+        unsigned fx = (2u * k + 5u) % 16u;
+        unsigned fy = ((k * 7u + 5u) % 16u) + 1u;
+        unsigned sx, sy;
+        sx = (unsigned)r->x + (((fx + 1u) * (unsigned)r->w) >> 5);
+        sy = (unsigned)r->y + ((fy * (unsigned)r->h) >> 5);
+        if (sx >= (unsigned)r->x + (unsigned)r->w)
+            sx = (unsigned)r->x;
+        if (sy >= (unsigned)r->y + (unsigned)r->h)
+            sy = (unsigned)r->y;
+        if (sx >= A7R3_FB_W || sy >= A7R3_FB_H)
+            continue;
+        if (g_flip_va[sy * A7R3_FB_W + sx] == 0 || g_flip_vb[sy * A7R3_FB_W + sx] == 0)
+            return 0;
+    }
+    return 1;
+}
+
+static void mask_tick_locked(void)
+{
+    int changed = 0, i;
+
+    if (!a7r3_fb_is_open()) {
+        g_m_cur_on = 0;
+        g_m_painted = 0;
+        return;
+    }
+    if (g_m_req_on != g_m_cur_on || (g_m_req_on && g_m_req_n != g_m_cur_n)) {
+        changed = 1;
+    } else if (g_m_req_on) {
+        for (i = 0; i < g_m_req_n; i++) {
+            if (g_m_req[i].x != g_m_cur[i].x || g_m_req[i].y != g_m_cur[i].y ||
+                g_m_req[i].w != g_m_cur[i].w || g_m_req[i].h != g_m_cur[i].h ||
+                g_m_req[i].color != g_m_cur[i].color) {
+                changed = 1;
+                break;
+            }
+        }
+    }
+    if (changed) {
+        if (g_m_painted && g_m_cur_n > 0)
+            mask_clear_rects(g_m_cur, g_m_cur_n);
+        g_m_cur_n = g_m_req_on ? g_m_req_n : 0;
+        for (i = 0; i < g_m_cur_n; i++)
+            g_m_cur[i] = g_m_req[i];
+        g_m_cur_on = g_m_req_on;
+        g_m_painted = 0;
+        g_m_paint_age = 0;
+        a7r3_dsb();
+    }
+    if (!g_m_cur_on) {
+        g_m_painted = 0;
+        return;
+    }
+    if (g_m_painted && g_m_paint_age < 24u && mask_intact()) {
+        g_m_paint_age++;
+        return;
+    }
+    mask_paint_rects(g_m_cur, g_m_cur_n);
+    g_m_painted = 1;
+    g_m_paint_age = 0;
+}
+
+static void mask_tick(void)
+{
+    if (__sync_lock_test_and_set(&g_m_lock, 1))
+        return;
+    mask_tick_locked();
+    __sync_lock_release(&g_m_lock);
+}
+
+int a7r3_fb_mask_set(const struct a7r3_fb_mask_rect *rects, int n)
+{
+    struct a7r3_fb_mask_rect tmp[A7R3_FB_MASK_MAX_RECTS];
+    int i, tn = 0, same = 1;
+
+    if (!rects || n <= 0) {
+        a7r3_fb_mask_hide();
+        return 0;
+    }
+    if (n > (int)A7R3_FB_MASK_MAX_RECTS)
+        n = (int)A7R3_FB_MASK_MAX_RECTS;
+    for (i = 0; i < n; i++) {
+        int x0 = rects[i].x, y0 = rects[i].y;
+        int x1 = x0 + rects[i].w, y1 = y0 + rects[i].h;
+        if ((rects[i].color & 0xfu) == 0u)
+            continue;
+        if (x0 < 0) x0 = 0;
+        if (y0 < 0) y0 = 0;
+        if (x1 > (int)A7R3_FB_W) x1 = (int)A7R3_FB_W;
+        if (y1 > (int)A7R3_FB_H) y1 = (int)A7R3_FB_H;
+        if (x1 <= x0 || y1 <= y0)
+            continue;
+        tmp[tn].x = (int16_t)x0;
+        tmp[tn].y = (int16_t)y0;
+        tmp[tn].w = (int16_t)(x1 - x0);
+        tmp[tn].h = (int16_t)(y1 - y0);
+        tmp[tn].color = rects[i].color;
+        tn++;
+    }
+    if (tn == 0) {
+        a7r3_fb_mask_hide();
+        return 0;
+    }
+    if (__sync_lock_test_and_set(&g_m_lock, 1))
+        return -1; /* busy: caller retries on next tick */
+    if (!g_m_req_on || g_m_req_n != tn)
+        same = 0;
+    else {
+        for (i = 0; i < tn; i++) {
+            if (g_m_req[i].x != tmp[i].x || g_m_req[i].y != tmp[i].y ||
+                g_m_req[i].w != tmp[i].w || g_m_req[i].h != tmp[i].h ||
+                g_m_req[i].color != tmp[i].color) {
+                same = 0;
+                break;
+            }
+        }
+    }
+    if (!same) {
+        for (i = 0; i < tn; i++)
+            g_m_req[i] = tmp[i];
+        g_m_req_n = tn;
+        a7r3_dsb();
+        g_m_req_on = 1;
+        a7r3_dsb();
+    }
+    __sync_lock_release(&g_m_lock);
+    return same ? 0 : 1;
+}
+
+void a7r3_fb_mask_hide(void)
+{
+    /* Single aligned 32-bit store is atomic on ARM: never drop a hide request. */
+    a7r3_dsb();
+    g_m_req_on = 0;
+    a7r3_dsb();
+}
+
+int a7r3_fb_mask_is_active(void)
+{
+    return g_m_req_on || g_m_cur_on;
+}
+
+void a7r3_fb_mask_pump(void)
+{
+    if (a7r3_fb_is_open() && mask_pending())
+        mask_tick();
+}
+
 static int ioctl_hook_fn(int fd, unsigned long req, unsigned long arg)
 {
     int rc;
@@ -1275,7 +1513,7 @@ static int ioctl_hook_fn(int fd, unsigned long req, unsigned long arg)
 
     if (!g_fb_ok || (req & 0xff00u) != 0x8200u ||
         (!guard && !pb_box && !panel_pending() && !TOAST_PENDING() &&
-         !ov_pending()))
+         !ov_pending() && !mask_pending()))
         return g_orig_ioctl(fd, req, arg);
 
     g_ioh_calls++;
@@ -1289,6 +1527,8 @@ static int ioctl_hook_fn(int fd, unsigned long req, unsigned long arg)
         TOAST_TICK();
         if (ov_pending())
             ov_tick();
+        if (mask_pending())
+            mask_tick();
     }
     if (req == 0xc0048211UL || req == 0xc0048212UL) {
         if (guard && g_guard_active) {

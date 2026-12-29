@@ -1,594 +1,245 @@
+/*
+ * Live-view framing preview (pure RAM, OSD geometric mask layer).
+ *
+ * See a7r3_frame_mask.h. Hard rules honored here:
+ *   - Never touch Flash / Backup_* / /etc / /dev/nflash.
+ *   - Never call Sprite / initSprite / setLineNum or hook view vtables.
+ *   - Only draw through a7r3_fb_mask_set / hide / pump, which never overwrite
+ *     non-zero native OSD pixels and only clear pixels holding our own colors.
+ *   - Hide synchronously whenever native UI that must stay unobstructed is up
+ *     (menu open, playback, LUT sidebar, display calibration window).
+ */
 #include "a7r3_frame_mask.h"
+#include "a7r3_frame_mask_geom.h"
+#include "a7r3_aspect_crop.h"
+#include "a7r3_fb.h"
 #include "a7r3_sys.h"
+#include "a7r3_menu_touch.h"
+#include "a7r3_lut_view.h"
+#include "a7r3_display_cal.h"
+#include "a7r3_pb_focus.h"
 
-/* Verified A7R3 v3.10 viewUnified2.so vtable / function offsets (Thumb) */
-#define VU2_GRID_VT_DTOR1      0x0089BB78UL
-#define VU2_GRID_VT_DTOR0      0x0089BB7CUL
-#define VU2_GRID_VT_UPDATE     0x0089BCB8UL
-#define VU2_GRID_DTOR1_REAL    0x0048C501UL
-#define VU2_GRID_DTOR0_REAL    0x0048C54DUL
-#define VU2_GRID_UPDATE_REAL   0x0052DC69UL
-#define VU2_GRID_UPDATE_IMPL   0x0052D9F1UL
-#define VU2_GRID_HAS_DIRTY     0x0052DC11UL
-#define VU2_PAS_GRID_SET_SIZE  0x005447DDUL
+/* Physical camera orientation from stock model group "@M00B" (cmd 0xdb, param 0x611).
+ * Verified on ILCE-7RM3A fw1.00 (build 37161_01.2021032401):
+ *   - getModelInfo static wrapper at vu2+0x2ce61e (Thumb), sig 0x41f0e92d:
+ *       int getModelInfo(const char *model, int cmd, ParamList *pl, const ParamList *extra)
+ *   - ParamList ctor (ARM PLT) vu2+0x158534, dtor (ARM PLT) vu2+0x157e40
+ *   - ParamList::get(id,1) Thumb wrapper vu2+0x15ca7c -> param object (+0x10 = int value)
+ *   - param 0x611: 1 = horizontal, 2 = portrait top-right, 3 = portrait top-left.
+ * Read-only model query at ~5 Hz (same stock API the view layer calls continuously);
+ * ParamList lives on the stack and is destructed on every call. */
+#define VU2_GET_MODEL_INFO_THUMB 0x002ce61fUL
+#define VU2_GMI_SIG_ADDR        0x002ce61eUL
+#define VU2_GMI_SIG_WORD        0x41f0e92dUL
+#define VU2_PL_CTOR_ARM         0x00158534UL
+#define VU2_PL_DTOR_ARM         0x00157e40UL
+#define VU2_PL_GET1_THUMB       0x0015ca7dUL
+#define M00B_CMD_ORI            0xdb
+#define M00B_ID_CAM_ORI         0x611
 
-/* Verified A7R3 v3.10 libObj.so function offsets (Thumb) */
-#define OBJ_GET_EVENT_ID       0x00400A09UL
-#define OBJ_SET_DISP_STATE     0x00400CC3UL
-#define OBJ_LINES_DRAW         0x0040921DUL
-#define OBJ_LINES_SET_NUM      0x004093A5UL
-#define OBJ_SPRITE_SET_COLOR   0x005E1BE5UL
+static volatile int g_installed;
+static volatile int g_prev_on = 1;     /* default ON: preview follows AR ratio */
+static volatile int g_style   = FM_STYLE_SEMI;
 
-/* Object member offsets (verified from viewUnified2.so & libObj.so disassembly) */
-#define ACT_GRID_OFF_PAS_GRID  0x1bcU
-#define ACT_GRID_OFF_DISABLED  0x7d0U
-#define PAS_GRID_OFF_DISPSTATE 0x15cU
-#define PAS_GRID_OFF_GW        0x1c8U
-#define PAS_GRID_OFF_GH        0x1ccU
-#define PAS_GRID_OFF_LINES     0x1d4U
-#define PAS_GRID_OFF_GX        0x5f4U
-#define PAS_GRID_OFF_GY        0x5f8U
-#define GEN_LINES_OFF_SPRITE   0x15cU
-#define GEN_LINES_OFF_LINENUM  0x1ecU
+static unsigned long g_vu2_base;
 
-#define F32_640                0x44200000u
-#define F32_480                0x43f00000u
-#define GRID_SLOTS             4
+static unsigned long g_stat_ticks;
+static unsigned long g_stat_shows;
+static unsigned long g_stat_hides;
 
-struct stella_ccolor {
-    uint8_t r;
-    uint8_t g;
-    uint8_t b;
-    uint8_t a;
-};
+volatile int a7r3_fm_ev_val;           /* last raw 0x611 value (diagnostics only) */
+static volatile int a7r3_fm_port_cached;
+static unsigned g_vp_poll_ms;
+static int g_ori611_last_logged = -1;
 
-struct mask_rect {
-    int x;
-    int y;
-    int w;
-    int h;
-};
-
-struct grid_slot {
-    void *w;
-    int applied_ratio;
-    int applied_style;
-    uint8_t base_disp;
-    uint8_t base_lines;
-};
-
-typedef void *(*grid_dtor_fn)(void *self);
-typedef void (*grid_update_fn)(void *act_grid);
-typedef int (*grid_has_dirty_fn)(void *act_grid);
-typedef void (*pas_grid_set_size_fn)(void *pas_grid, uint32_t w_f32, uint32_t h_f32);
-typedef unsigned (*get_event_id_fn)(const void *w);
-typedef void (*set_disp_state_fn)(void *w, int visible);
-typedef void (*lines_draw_fn)(void *lines, unsigned idx,
-                              uint32_t x_f32, uint32_t y_f32,
-                              uint32_t w_f32, uint32_t h_f32);
-typedef void (*lines_set_num_fn)(void *lines, unsigned n);
-typedef void (*sprite_set_color_fn)(void *sprite, unsigned idx,
-                                    const struct stella_ccolor *c);
-
-static int g_fm_installed;
-static volatile int g_mask_ratio;
-static volatile int g_mask_style;
-static struct grid_slot g_slots[GRID_SLOTS];
-static uint32_t g_last_logged_sig;
-
-static volatile unsigned long *g_vt_dtor1;
-static volatile unsigned long *g_vt_dtor0;
-static volatile unsigned long *g_vt_update;
-
-static unsigned long g_orig_dtor1;
-static unsigned long g_orig_dtor0;
-static unsigned long g_orig_update;
-
-static grid_dtor_fn g_real_dtor1;
-static grid_dtor_fn g_real_dtor0;
-static grid_update_fn g_real_grid_update;
-static grid_update_fn g_grid_update_impl;
-static grid_has_dirty_fn g_has_dirty_event;
-static pas_grid_set_size_fn g_pas_grid_set_size;
-static get_event_id_fn g_get_event_id;
-static set_disp_state_fn g_set_disp_state;
-static lines_draw_fn g_lines_draw;
-static lines_set_num_fn g_lines_set_num;
-static sprite_set_color_fn g_sprite_set_color;
-
-static uint32_t i32_to_f32(int v)
+static int read_orientation_611(void)
 {
-    uint32_t uv, rem;
-    unsigned e = 0u;
+    typedef void (*pl_ctor_t)(void *, unsigned);
+    typedef void (*pl_dtor_t)(void *);
+    typedef void *(*pl_get_t)(void *, int);
+    typedef int (*gmi_t)(const char *, int, void *, const void *);
 
-    if (v <= 0)
-        return 0u;
-    uv = (uint32_t)v;
-    while ((uv >> (e + 1u)) != 0u)
-        e++;
-    rem = uv - (1u << e);
-    if (e <= 23u)
-        return ((127u + e) << 23) | (rem << (23u - e));
-    return ((127u + e) << 23) | (rem >> (e - 23u));
+    unsigned long buf[8];   /* ParamList is 20 bytes; 32-byte aligned stack space */
+    void *p;
+    int val = -1;
+
+    if (!g_vu2_base)
+        g_vu2_base = a7r3_mod_base("/viewUnified2.so");
+    if (!g_vu2_base ||
+        !a7r3_pm_readable((const void *)(g_vu2_base + VU2_GMI_SIG_ADDR), 4u) ||
+        *(volatile const unsigned *)(g_vu2_base + VU2_GMI_SIG_ADDR) != VU2_GMI_SIG_WORD)
+        return -1;
+
+    ((pl_ctor_t)(g_vu2_base + VU2_PL_CTOR_ARM))(buf, 0u);
+    if (((gmi_t)(g_vu2_base + VU2_GET_MODEL_INFO_THUMB))("@M00B", M00B_CMD_ORI, (void *)buf, (const void *)0)) {
+        p = ((pl_get_t)(g_vu2_base + VU2_PL_GET1_THUMB))((void *)buf, M00B_ID_CAM_ORI);
+        if (p && a7r3_pm_readable(p, 20u))
+            val = *(volatile const int *)((const char *)p + 0x10);
+    }
+    ((pl_dtor_t)(g_vu2_base + VU2_PL_DTOR_ARM))((void *)buf);
+    return val;
 }
 
-static int f32_to_i32(uint32_t bits)
+static void poll_portrait_auto(void)
 {
-    int exp;
-    uint32_t mant;
-
-    if ((bits & 0x80000000u) != 0u)
-        return 0;
-    exp = (int)((bits >> 23) & 0xffu) - 127;
-    if (exp < 0 || exp > 12)
-        return 0;
-    mant = (bits & 0x7fffffu) | 0x800000u;
-    if (exp <= 23)
-        return (int)(mant >> (23 - exp));
-    return (int)(mant << (exp - 23));
+    int v = read_orientation_611();
+    if (v > 0) {
+        a7r3_fm_ev_val = v;
+        if (v != g_ori611_last_logged) {
+            g_ori611_last_logged = v;
+            a7r3_log_hex("SDK_MSK_O611=", (unsigned long)(v & 0xffff));
+        }
+    }
+    if (v == 2 || v == 3)
+        a7r3_fm_port_cached = 1;
+    else if (v == 1)
+        a7r3_fm_port_cached = 0;
+    /* Other/transient values: keep previous stable portrait state. */
 }
 
-static unsigned udiv32(unsigned num, unsigned den)
+static int should_hide_now(int ratio_id)
 {
-    unsigned q = 0u;
-    unsigned r = 0u;
-    int i;
-
-    if (den == 0u)
-        return 0u;
-    for (i = 31; i >= 0; i--) {
-        r = (r << 1) | ((num >> (unsigned)i) & 1u);
-        if (r >= den) {
-            r -= den;
-            q |= (1u << (unsigned)i);
-        }
-    }
-    return q;
-}
-
-static struct grid_slot *slot_find(void *w, int alloc)
-{
-    int i;
-    int free_idx = -1;
-
-    for (i = 0; i < GRID_SLOTS; i++) {
-        if (g_slots[i].w == w)
-            return &g_slots[i];
-        if (free_idx < 0 && g_slots[i].w == NULL)
-            free_idx = i;
-    }
-    if (alloc && free_idx >= 0) {
-        g_slots[free_idx].w = w;
-        g_slots[free_idx].applied_ratio = A7R3_FRAME_MASK_OFF;
-        g_slots[free_idx].applied_style = A7R3_FRAME_MASK_STYLE_SEMI;
-        g_slots[free_idx].base_disp = 0u;
-        g_slots[free_idx].base_lines = 0u;
-        return &g_slots[free_idx];
-    }
-    return NULL;
-}
-
-static void slot_clear(void *w)
-{
-    int i;
-
-    for (i = 0; i < GRID_SLOTS; i++) {
-        if (g_slots[i].w == w) {
-            g_slots[i].w = NULL;
-            g_slots[i].applied_ratio = A7R3_FRAME_MASK_OFF;
-            g_slots[i].applied_style = A7R3_FRAME_MASK_STYLE_SEMI;
-            g_slots[i].base_disp = 0u;
-            g_slots[i].base_lines = 0u;
-        }
-    }
-}
-
-__attribute__((noinline))
-static void *fm_grid_dtor1_hook(void *self)
-{
-    slot_clear(self);
-    return g_real_dtor1(self);
-}
-
-__attribute__((noinline))
-static void *fm_grid_dtor0_hook(void *self)
-{
-    slot_clear(self);
-    return g_real_dtor0(self);
-}
-
-static int compute_mask_rects(int ratio, int gx, int gy, int gw, int gh,
-                              struct mask_rect out[4])
-{
-    int bar = 0;
-
-    if (ratio == A7R3_FRAME_MASK_4_3) {
-        if (gw * 3 > gh * 4) {
-            int tw = (int)udiv32((unsigned)gh * 4u, 3u);
-            bar = (gw - tw) >> 1;
-            if (bar < 2)
-                return 0;
-            out[0] = (struct mask_rect){ gx, gy, bar, gh };
-            out[1] = (struct mask_rect){ gx + gw - bar, gy, bar, gh };
-            out[2] = (struct mask_rect){ gx + bar, gy, 1, gh };
-            out[3] = (struct mask_rect){ gx + gw - bar - 1, gy, 1, gh };
-            return 1;
-        }
-        if (gw * 3 < gh * 4) {
-            int th = (int)udiv32((unsigned)gw * 3u, 4u);
-            bar = (gh - th) >> 1;
-            if (bar < 2)
-                return 0;
-            out[0] = (struct mask_rect){ gx, gy, gw, bar };
-            out[1] = (struct mask_rect){ gx, gy + gh - bar, gw, bar };
-            out[2] = (struct mask_rect){ gx, gy + bar, gw, 1 };
-            out[3] = (struct mask_rect){ gx, gy + gh - bar - 1, gw, 1 };
-            return 1;
-        }
-        return 0;
-    }
-
-    if (ratio == A7R3_FRAME_MASK_1_1) {
-        if (gw > gh) {
-            bar = (gw - gh) >> 1;
-            if (bar < 2)
-                return 0;
-            out[0] = (struct mask_rect){ gx, gy, bar, gh };
-            out[1] = (struct mask_rect){ gx + gw - bar, gy, bar, gh };
-            out[2] = (struct mask_rect){ gx + bar, gy, 1, gh };
-            out[3] = (struct mask_rect){ gx + gw - bar - 1, gy, 1, gh };
-            return 1;
-        }
-        if (gh > gw) {
-            bar = (gh - gw) >> 1;
-            if (bar < 2)
-                return 0;
-            out[0] = (struct mask_rect){ gx, gy, gw, bar };
-            out[1] = (struct mask_rect){ gx, gy + gh - bar, gw, bar };
-            out[2] = (struct mask_rect){ gx, gy + bar, gw, 1 };
-            out[3] = (struct mask_rect){ gx, gy + gh - bar - 1, gw, 1 };
-            return 1;
-        }
-        return 0;
-    }
-
-    if (ratio == A7R3_FRAME_MASK_235_1) {
-        if (gh * 47 > gw * 20) {
-            int th = (int)udiv32((unsigned)gw * 20u, 47u);
-            bar = (gh - th) >> 1;
-            if (bar < 2)
-                return 0;
-            out[0] = (struct mask_rect){ gx, gy, gw, bar };
-            out[1] = (struct mask_rect){ gx, gy + gh - bar, gw, bar };
-            out[2] = (struct mask_rect){ gx, gy + bar, gw, 1 };
-            out[3] = (struct mask_rect){ gx, gy + gh - bar - 1, gw, 1 };
-            return 1;
-        }
-        return 0;
-    }
-
+    if (!g_prev_on || ratio_id <= 0 || ratio_id >= A7R3_AR_RATIO_COUNT)
+        return 1;
+    if (a7r3_menu_touch_menu_open())
+        return 1;
+    if (a7r3_pb_focus_in_any_playback())
+        return 1;
+    if (a7r3_lut_view_is_open() || a7r3_display_cal_is_view_open())
+        return 1;
     return 0;
 }
 
-__attribute__((noinline))
-static void fm_grid_update_hook(void *act_grid)
+static void do_hide(void)
 {
-    unsigned ev = g_get_event_id(act_grid);
-    int sony_will_run = (ev <= 5u) ||
-                        (ev == 0x17004001u && g_has_dirty_event(act_grid) != 0);
-    struct grid_slot *slot;
-    int ratio, style;
-    uint8_t *base;
-    uint8_t *pas_grid;
-    uint8_t *lines;
-    uint8_t *spr;
-    int gx, gy, gw, gh;
-    struct mask_rect rects[4];
-    uint8_t orig_disp;
-    uint8_t orig_lines;
-    struct stella_ccolor bar_col;
-    struct stella_ccolor line_col;
-    unsigned i, add_cnt;
-    uint32_t sig;
-
-    slot = slot_find(act_grid, 1);
-    ratio = g_mask_ratio;
-    style = g_mask_style;
-
-    if (!sony_will_run && slot && slot->applied_ratio == ratio &&
-        (ratio == A7R3_FRAME_MASK_OFF || slot->applied_style == style)) {
-        g_real_grid_update(act_grid);
-        return;
-    }
-
-    base = (uint8_t *)act_grid;
-    pas_grid = base + ACT_GRID_OFF_PAS_GRID;
-    lines = pas_grid + PAS_GRID_OFF_LINES;
-    spr = lines + GEN_LINES_OFF_SPRITE;
-
-    /* Restore Sony's baseline line count / visibility before Sony updates. */
-    if (slot && slot->applied_ratio != A7R3_FRAME_MASK_OFF) {
-        if (slot->base_lines > 0u)
-            g_lines_set_num(lines, (unsigned)slot->base_lines);
-        g_set_disp_state(pas_grid, (int)slot->base_disp);
-    }
-
-    g_real_grid_update(act_grid);
-
-    if (!sony_will_run)
-        g_grid_update_impl(act_grid);
-
-    if (ratio == A7R3_FRAME_MASK_OFF) {
-        if (slot) {
-            slot->applied_ratio = A7R3_FRAME_MASK_OFF;
-            slot->applied_style = style;
-        }
-        return;
-    }
-
-    if (*(const uint32_t *)(base + ACT_GRID_OFF_DISABLED) == 1u) {
-        if (slot)
-            slot->applied_ratio = A7R3_FRAME_MASK_OFF;
-        return;
-    }
-
-    /* A7R3A: geometry offsets differ/return 0 here; panel is 640x480. */
-    gx = 0; gy = 0; gw = 640; gh = 480;
-
-    if (gw < 160 || gh < 120 || gw > 640 || gh > 480 ||
-        gx < 0 || gy < 0 || gx + gw > 640 || gy + gh > 480) {
-        if (slot)
-            slot->applied_ratio = A7R3_FRAME_MASK_OFF;
-        return;
-    }
-
-    if (!compute_mask_rects(ratio, gx, gy, gw, gh, rects)) {
-        if (slot)
-            slot->applied_ratio = A7R3_FRAME_MASK_OFF;
-        return;
-    }
-
-    orig_disp = *(const uint8_t *)(pas_grid + PAS_GRID_OFF_DISPSTATE);
-    orig_lines = orig_disp ? *(const uint8_t *)(lines + GEN_LINES_OFF_LINENUM) : 0u;
-    if (orig_lines > 40u)
-        orig_lines = 0u;
-
-    if (slot) {
-        slot->base_disp = orig_disp;
-        slot->base_lines = orig_lines;
-    }
-
-    g_pas_grid_set_size(pas_grid, F32_640, F32_480);
-
-    if (style == A7R3_FRAME_MASK_STYLE_SOLID) {
-        add_cnt = 2u;
-        bar_col.r = 0u;
-        bar_col.g = 0u;
-        bar_col.b = 0u;
-        bar_col.a = 255u;
-
-        g_lines_set_num(lines, (unsigned)orig_lines + add_cnt);
-        for (i = 0u; i < 2u; i++) {
-            unsigned ridx = (unsigned)orig_lines + i;
-            g_lines_draw(lines, ridx,
-                         i32_to_f32(rects[i].x), i32_to_f32(rects[i].y),
-                         i32_to_f32(rects[i].w), i32_to_f32(rects[i].h));
-            g_sprite_set_color(spr, ridx, &bar_col);
-        }
-    } else if (style == A7R3_FRAME_MASK_STYLE_LINE) {
-        add_cnt = 2u;
-        line_col.r = 255u;
-        line_col.g = 255u;
-        line_col.b = 255u;
-        line_col.a = 220u;
-
-        g_lines_set_num(lines, (unsigned)orig_lines + add_cnt);
-        for (i = 0u; i < 2u; i++) {
-            unsigned ridx = (unsigned)orig_lines + i;
-            const struct mask_rect *rc = &rects[2u + i];
-            g_lines_draw(lines, ridx,
-                         i32_to_f32(rc->x), i32_to_f32(rc->y),
-                         i32_to_f32(rc->w), i32_to_f32(rc->h));
-            g_sprite_set_color(spr, ridx, &line_col);
-        }
-    } else {
-        add_cnt = 4u;
-        bar_col.r = 0u;
-        bar_col.g = 0u;
-        bar_col.b = 0u;
-        bar_col.a = 168u;
-
-        line_col.r = 255u;
-        line_col.g = 255u;
-        line_col.b = 255u;
-        line_col.a = 160u;
-
-        g_lines_set_num(lines, (unsigned)orig_lines + add_cnt);
-        for (i = 0u; i < 4u; i++) {
-            unsigned ridx = (unsigned)orig_lines + i;
-            g_lines_draw(lines, ridx,
-                         i32_to_f32(rects[i].x), i32_to_f32(rects[i].y),
-                         i32_to_f32(rects[i].w), i32_to_f32(rects[i].h));
-            g_sprite_set_color(spr, ridx, (i < 2u) ? &bar_col : &line_col);
-        }
-    }
-
-    if (!orig_disp)
-        g_set_disp_state(pas_grid, 1);
-
-    if (slot) {
-        slot->applied_ratio = ratio;
-        slot->applied_style = style;
-    }
-
-    sig = (((uint32_t)ratio & 0xfu) << 28) |
-          (((uint32_t)style & 0xfu) << 24) |
-          (((uint32_t)gw & 0xfffu) << 12) |
-          ((uint32_t)gh & 0xfffu);
-    if (sig != g_last_logged_sig) {
-        g_last_logged_sig = sig;
-        a7r3_log_hex("SDK_MASK_DRAW=", (unsigned long)sig);
-    }
+    a7r3_fb_mask_hide();
+    a7r3_fb_mask_pump();
+    g_stat_hides++;
 }
 
-int a7r3_frame_mask_is_ready(void) { return g_fm_installed; }
+void a7r3_frame_mask_tick(void)
+{
+    struct a7r3_fb_mask_rect rects[FM_GEOM_MAX_RECTS];
+    struct fm_box live, crop;
+    int ratio_id, rw, rh, portrait, n;
+    unsigned now;
+
+    if (!g_installed)
+        return;
+    g_stat_ticks++;
+
+    ratio_id = a7r3_aspect_crop_get_ratio();
+    now = a7r3_now_ms();
+    if (should_hide_now(ratio_id)) {
+        /* Keep orientation cache warm so closing menu restores correct frame at once. */
+        if ((unsigned)(now - g_vp_poll_ms) >= 250u) {
+            g_vp_poll_ms = now;
+            poll_portrait_auto();
+        }
+        if (a7r3_fb_mask_is_active())
+            do_hide();
+        return;
+    }
+
+    if ((unsigned)(now - g_vp_poll_ms) >= 200u) {
+        g_vp_poll_ms = now;
+        poll_portrait_auto();
+    }
+    portrait = a7r3_fm_port_cached;
+
+    rw = (int)g_ar_ratios[ratio_id].rw;
+    rh = (int)g_ar_ratios[ratio_id].rh;
+    live = fm_live_box(3, 2, portrait);
+    crop = fm_target_crop_in_live(live, rw, rh);
+    n = fm_build_mask_rects(crop, g_style, rects);
+    if (n <= 0) {
+        do_hide();
+        return;
+    }
+    a7r3_fb_mask_set(rects, n);
+    a7r3_fb_mask_pump();
+    g_stat_shows++;
+}
+
+int a7r3_frame_mask_is_ready(void)
+{
+    return a7r3_fb_is_open();
+}
 
 int a7r3_frame_mask_install(void)
 {
-    unsigned long vu2_base, obj_base;
-    volatile unsigned long *vt_dtor1, *vt_dtor0, *vt_update;
-    unsigned long orig_d1, orig_d0, orig_upd;
-    int i;
-
-    if (g_fm_installed)
-        return 0;
-
-    vu2_base = a7r3_mod_base("/viewUnified2.so");
-    obj_base = a7r3_mod_base("/libObj.so");
-    if (!vu2_base || !obj_base) {
-        a7r3_log_str("SDK_MASK_NO_MOD\n");
-        return -1;
-    }
-
-    vt_dtor1 = (volatile unsigned long *)(vu2_base + VU2_GRID_VT_DTOR1);
-    vt_dtor0 = (volatile unsigned long *)(vu2_base + VU2_GRID_VT_DTOR0);
-    vt_update = (volatile unsigned long *)(vu2_base + VU2_GRID_VT_UPDATE);
-
-    if (!a7r3_pm_writable((const void *)vt_dtor1, 4u) ||
-        !a7r3_pm_writable((const void *)vt_dtor0, 4u) ||
-        !a7r3_pm_writable((const void *)vt_update, 4u)) {
-        a7r3_log_str("SDK_MASK_BAD_SLOT\n");
-        return -2;
-    }
-
-    orig_d1 = *vt_dtor1;
-    orig_d0 = *vt_dtor0;
-    orig_upd = *vt_update;
-
-    if (orig_d1 != vu2_base + VU2_GRID_DTOR1_REAL ||
-        orig_d0 != vu2_base + VU2_GRID_DTOR0_REAL ||
-        orig_upd != vu2_base + VU2_GRID_UPDATE_REAL) {
-        a7r3_log_hex("SDK_MASK_MISMATCH=", orig_upd - vu2_base);
-        return -3;
-    }
-
-    for (i = 0; i < GRID_SLOTS; i++) {
-        g_slots[i].w = NULL;
-        g_slots[i].applied_ratio = A7R3_FRAME_MASK_OFF;
-        g_slots[i].applied_style = A7R3_FRAME_MASK_STYLE_SEMI;
-        g_slots[i].base_disp = 0u;
-        g_slots[i].base_lines = 0u;
-    }
-    g_mask_ratio = A7R3_FRAME_MASK_OFF;
-    g_mask_style = A7R3_FRAME_MASK_STYLE_SEMI;
-    g_last_logged_sig = 0u;
-
-    g_orig_dtor1 = orig_d1;
-    g_orig_dtor0 = orig_d0;
-    g_orig_update = orig_upd;
-
-    g_real_dtor1 = (grid_dtor_fn)orig_d1;
-    g_real_dtor0 = (grid_dtor_fn)orig_d0;
-    g_real_grid_update = (grid_update_fn)orig_upd;
-    g_grid_update_impl = (grid_update_fn)(vu2_base + VU2_GRID_UPDATE_IMPL);
-    g_has_dirty_event = (grid_has_dirty_fn)(vu2_base + VU2_GRID_HAS_DIRTY);
-    g_pas_grid_set_size = (pas_grid_set_size_fn)(vu2_base + VU2_PAS_GRID_SET_SIZE);
-
-    g_get_event_id = (get_event_id_fn)(obj_base + OBJ_GET_EVENT_ID);
-    g_set_disp_state = (set_disp_state_fn)(obj_base + OBJ_SET_DISP_STATE);
-    g_lines_draw = (lines_draw_fn)(obj_base + OBJ_LINES_DRAW);
-    g_lines_set_num = (lines_set_num_fn)(obj_base + OBJ_LINES_SET_NUM);
-    g_sprite_set_color = (sprite_set_color_fn)(obj_base + OBJ_SPRITE_SET_COLOR);
-
-    a7r3_dsb();
-    *vt_dtor1 = (unsigned long)(uintptr_t)&fm_grid_dtor1_hook;
-    *vt_dtor0 = (unsigned long)(uintptr_t)&fm_grid_dtor0_hook;
-    *vt_update = (unsigned long)(uintptr_t)&fm_grid_update_hook;
-    a7r3_dsb();
-
-    g_vt_dtor1 = vt_dtor1;
-    g_vt_dtor0 = vt_dtor0;
-    g_vt_update = vt_update;
-    g_fm_installed = 1;
-
-    a7r3_log_hex("SDK_MASK_INSTALLED=", 1UL);
-    a7r3_log_hex("SDK_MASK_RATIO=", 0UL);
-    a7r3_log_hex("SDK_MASK_STYLE=", 0UL);
+    /* Do NOT reset g_prev_on / g_style here: config may be (re)loaded around us. */
+    g_installed = 1;
+    if (!g_vu2_base)
+        g_vu2_base = a7r3_mod_base("/viewUnified2.so");
+    a7r3_log_hex("SDK_MSK_READY=", (unsigned long)g_installed);
     return 0;
 }
 
 void a7r3_frame_mask_remove(void)
 {
     int i;
-
-    if (!g_fm_installed)
-        return;
-
-    g_mask_ratio = A7R3_FRAME_MASK_OFF;
-    g_mask_style = A7R3_FRAME_MASK_STYLE_SEMI;
+    g_installed = 0;
     a7r3_dsb();
-
-    if (g_vt_dtor1 && g_orig_dtor1)
-        *g_vt_dtor1 = g_orig_dtor1;
-    if (g_vt_dtor0 && g_orig_dtor0)
-        *g_vt_dtor0 = g_orig_dtor0;
-    if (g_vt_update && g_orig_update)
-        *g_vt_update = g_orig_update;
-    a7r3_dsb();
-    a7r3_nanosleep_ms(50u);
-
-    for (i = 0; i < GRID_SLOTS; i++) {
-        g_slots[i].w = NULL;
-        g_slots[i].applied_ratio = A7R3_FRAME_MASK_OFF;
-        g_slots[i].applied_style = A7R3_FRAME_MASK_STYLE_SEMI;
-        g_slots[i].base_disp = 0u;
-        g_slots[i].base_lines = 0u;
+    for (i = 0; i < 5; i++) {
+        a7r3_fb_mask_hide();
+        a7r3_fb_mask_pump();
+        if (!a7r3_fb_mask_is_active())
+            break;
+        a7r3_nanosleep_ms(5);
     }
-
-    g_vt_dtor1 = NULL;
-    g_vt_dtor0 = NULL;
-    g_vt_update = NULL;
-    g_fm_installed = 0;
-    a7r3_log_hex("SDK_MASK_RESTORED=", 1UL);
 }
 
-void a7r3_frame_mask_set_ratio(int ratio)
+void a7r3_frame_mask_set_enabled(int on)
 {
-    if (ratio < A7R3_FRAME_MASK_OFF)
-        ratio = A7R3_FRAME_MASK_OFF;
-    if (ratio > A7R3_FRAME_MASK_235_1)
-        ratio = A7R3_FRAME_MASK_235_1;
-    if (ratio == g_mask_ratio)
-        return;
-    g_mask_ratio = ratio;
+    g_prev_on = on ? 1 : 0;
     a7r3_dsb();
-    a7r3_log_hex("SDK_MASK_RATIO=", (unsigned long)ratio);
+    if (!g_prev_on)
+        do_hide();
 }
 
-int a7r3_frame_mask_get_ratio(void)
+int a7r3_frame_mask_get_enabled(void)
 {
-    return g_mask_ratio;
+    return g_prev_on;
 }
 
 void a7r3_frame_mask_set_style(int style)
 {
-    if (style < A7R3_FRAME_MASK_STYLE_SEMI)
-        style = A7R3_FRAME_MASK_STYLE_SEMI;
-    if (style > A7R3_FRAME_MASK_STYLE_LINE)
-        style = A7R3_FRAME_MASK_STYLE_LINE;
-    if (style == g_mask_style)
-        return;
-    g_mask_style = style;
+    if (style < 0 || style > FM_STYLE_LINE)
+        style = FM_STYLE_SEMI;
+    g_style = style;
     a7r3_dsb();
-    a7r3_log_hex("SDK_MASK_STYLE=", (unsigned long)style);
 }
 
 int a7r3_frame_mask_get_style(void)
 {
-    return g_mask_style;
+    return g_style;
 }
 
-void a7r3_frame_mask_tick(void)
+void a7r3_frame_mask_reset_defaults(void)
 {
-    /* Native widget rendering runs directly on Sony's UI thread via ACT_IconGridLine. */
+    g_prev_on = 1;
+    g_style = FM_STYLE_SEMI;
+    a7r3_dsb();
+}
+
+/* Legacy compat. */
+void a7r3_frame_mask_set_ratio(int ratio)
+{
+    a7r3_frame_mask_set_enabled(ratio > 0 ? 1 : 0);
+}
+
+int a7r3_frame_mask_get_ratio(void)
+{
+    return g_prev_on ? a7r3_aspect_crop_get_ratio() : 0;
+}
+
+unsigned long a7r3_frame_mask_stat(int idx)
+{
+    switch (idx) {
+    case 0: return g_stat_ticks;
+    case 1: return g_stat_shows;
+    case 2: return g_stat_hides;
+    default: return 0;
+    }
 }

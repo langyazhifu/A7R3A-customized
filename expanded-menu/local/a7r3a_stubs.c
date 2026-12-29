@@ -26,6 +26,9 @@ WEAK int  a7r3_frame_mask_get_ratio(void) { return 0; }
 WEAK void a7r3_frame_mask_set_style(int style) { (void)style; }
 WEAK int  a7r3_frame_mask_get_style(void) { return 0; }
 WEAK void a7r3_frame_mask_tick(void) {}
+WEAK void a7r3_frame_mask_set_enabled(int on) { (void)on; }
+WEAK int  a7r3_frame_mask_get_enabled(void) { return 0; }
+WEAK void a7r3_frame_mask_reset_defaults(void) {}
 
 /* ---- lut ------------------------------------------------------------- */
 WEAK int  a7r3_lut_install(void) { return -1; }

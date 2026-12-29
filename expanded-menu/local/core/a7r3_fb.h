@@ -95,6 +95,21 @@ int  a7r3_fb_overlay_set(int x, int y, int w, int h, const uint16_t *pix);
 void a7r3_fb_overlay_hide(void);
 void a7r3_fb_overlay_pump(void);
 
+/* Independent geometric rectangle overlay (aspect-ratio framing bars).
+ * Up to 10 small axis-aligned rectangles (x, y, w, h in 640x480 OSD space,
+ * RGBA4444 color with non-zero hardware alpha). Does NOT touch the shared
+ * pb_wave / shoot_assist bitmap overlay or the LUT panel overlay. */
+#define A7R3_FB_MASK_MAX_RECTS 10
+struct a7r3_fb_mask_rect {
+    int16_t x, y, w, h;
+    uint16_t color;
+};
+int  a7r3_fb_is_open(void);
+int  a7r3_fb_mask_set(const struct a7r3_fb_mask_rect *rects, int n);
+void a7r3_fb_mask_hide(void);
+int  a7r3_fb_mask_is_active(void);
+void a7r3_fb_mask_pump(void);
+
 void a7r3_fb_toast_show(const char *text, unsigned ms);
 void a7r3_fb_toast_hide(void);
 

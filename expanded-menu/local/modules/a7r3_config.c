@@ -14,6 +14,7 @@
 #include "a7r3_wifi5g.h"
 #include "a7r3_display_cal.h"
 #include "a7r3_aspect_crop.h"
+#include "a7r3_frame_mask.h"
 
 #include <stdint.h>
 
@@ -179,6 +180,8 @@ static const struct cfg_entry g_tbl[] = {
     { "ar.ratio", 0, A7R3_AR_RATIO_COUNT - 1, r_one, a7r3_aspect_crop_get_ratio, a7r3_aspect_crop_set_ratio },
     { "ar.auto", 0, 1, r_one, a7r3_aspect_crop_get_auto, a7r3_aspect_crop_set_auto },
     { "ar.qual", 0, 2, r_one, a7r3_aspect_crop_get_qual_idx, a7r3_aspect_crop_set_qual_idx },
+    { "ar.prev", 0, 1, r_one, a7r3_frame_mask_get_enabled, a7r3_frame_mask_set_enabled },
+    { "ar.mstyle", 0, 2, r_one, a7r3_frame_mask_get_style, a7r3_frame_mask_set_style },
 };
 
 #define CFG_N ((unsigned)(sizeof(g_tbl) / sizeof(g_tbl[0])))
@@ -464,6 +467,11 @@ int a7r3_config_install(void)
     a7r3_dsb();
 
     sync_from_live();
+    /* Prefill vals[] with current live values: sa_cfg_parse only writes entries
+     * present in CONFIG.CFG, so keys added in newer versions must NOT take
+     * uninitialized stack garbage when loading an older config file. */
+    for (i = 0u; i < CFG_N; i++)
+        vals[i] = g_vals[i];
     n = sd_read_file(g_readbuf, CFG_CAP);
     if (n > 0) {
         int applied = sa_cfg_parse(g_readbuf, n, g_kvs, CFG_N, vals, g_minv, g_maxv, 1);

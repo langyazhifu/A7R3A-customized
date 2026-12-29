@@ -580,6 +580,8 @@ static void *port_worker(void *arg)
                     a7r3_log_hex("SDK_DUAL_ROUTE=", (unsigned long)dr);
                 }
             }
+            if (want_grid && a7r3_file_exists("/tmp_bt/addon_msklog"))
+                a7r3_log_hex("SDK_MSK_SHOW=", a7r3_frame_mask_stat(1));
         }
 
         if ((unsigned)(now - last_gate_ms) >= 200u) {
@@ -641,11 +643,6 @@ static void *port_worker(void *arg)
             a7r3_pb_wave_tick();
         }
 
-        if (want_grid) {
-            a7r3_log_hex("SDK_MASK_HITS=", a7r3_frame_mask_stat(0));
-            a7r3_log_hex("SDK_MASK_APPS=", a7r3_frame_mask_stat(1));
-            a7r3_log_hex("SDK_MASK_LINES=", a7r3_frame_mask_stat(2));
-        }
         if (a7r3_native_tab7_take_stats(&mh, &gh, &th))
             a7r3_log_hex("SDK_TAB7_MLT_HITS=", (unsigned long)mh);
     }
