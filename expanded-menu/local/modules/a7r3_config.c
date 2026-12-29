@@ -13,6 +13,7 @@
 #include "a7r3_staple_track.h"
 #include "a7r3_wifi5g.h"
 #include "a7r3_display_cal.h"
+#include "a7r3_aspect_crop.h"
 
 #include <stdint.h>
 
@@ -173,6 +174,11 @@ static const struct cfg_entry g_tbl[] = {
     { "bulb14", 0, 1, r_bulb, a7r3_bulb14_get_enabled, a7r3_bulb14_set_enabled },
     { "staple", 0, 1, r_staple, a7r3_staple_track_get_enabled, a7r3_staple_track_set_enabled },
     { "wifi5g", 0, 5, r_wifi, a7r3_wifi5g_get_mode, a7r3_wifi5g_set_mode },
+
+    /* Aspect-ratio JPEG output (non-trigger settings only; never auto-run actions) */
+    { "ar.ratio", 0, A7R3_AR_RATIO_COUNT - 1, r_one, a7r3_aspect_crop_get_ratio, a7r3_aspect_crop_set_ratio },
+    { "ar.auto", 0, 1, r_one, a7r3_aspect_crop_get_auto, a7r3_aspect_crop_set_auto },
+    { "ar.qual", 0, 2, r_one, a7r3_aspect_crop_get_qual_idx, a7r3_aspect_crop_set_qual_idx },
 };
 
 #define CFG_N ((unsigned)(sizeof(g_tbl) / sizeof(g_tbl[0])))

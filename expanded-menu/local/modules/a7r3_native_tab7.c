@@ -17,6 +17,7 @@
 #include "a7r3_shoot_assist_core.h"
 #include "a7r3_ev_dial.h"
 #include "a7r3_config.h"
+#include "a7r3_aspect_crop.h"
 #include "a7r3_sys.h"
 
 /* crash breadcrumb: the last hook entered is logged by the SIGSEGV handler */
@@ -158,7 +159,13 @@ extern volatile unsigned long g_a7r3a_res;
 #define PROC_ID_EXT_CFG_AUTOSAVE      0x7f61
 #define PROC_ID_EXT_CFG_SAVE_NOW      0x7f62
 #define PROC_ID_EXT_SA_RESET_DEFAULT  0x7f63
-#define PROC_ID_EXT_MAX               0x7f63
+#define PROC_ID_EXT_AR_SUBMENU        0x7f64
+#define PROC_ID_EXT_AR_RATIO          0x7f65
+#define PROC_ID_EXT_AR_AUTO           0x7f66
+#define PROC_ID_EXT_AR_QUAL           0x7f67
+#define PROC_ID_EXT_AR_CROP_NOW       0x7f68
+#define PROC_ID_EXT_AR_STATUS         0x7f69
+#define PROC_ID_EXT_MAX               0x7f69
 
 /* Custom synthetic string resource IDs */
 #define STR_SYN_BASE              0x7f010000u
@@ -445,6 +452,22 @@ extern volatile unsigned long g_a7r3a_res;
 #define STR_SYN_SA_IVL_START_BASE 0x7f01047cu /* 2: 0x47c..0x47d */
 #define STR_SYN_EV_HOLD_BASE      0x7f01047eu /* 9: 0x47e..0x486 */
 #define STR_SYN_SA_RESET_BASE     0x7f010487u /* 2: 0x487..0x488 */
+
+/* Pure-RAM aspect-ratio JPEG output strings: 0x7f010490..0x7f0104b2 */
+#define STR_SYN_AR_SUB_T          0x7f010490u
+#define STR_SYN_AR_SUB_LIVE       0x7f010491u
+#define STR_SYN_AR_RATIO_T        0x7f010492u
+#define STR_SYN_AR_RATIO_G        0x7f010493u
+#define STR_SYN_AR_AUTO_T         0x7f010494u
+#define STR_SYN_AR_AUTO_G         0x7f010495u
+#define STR_SYN_AR_QUAL_T         0x7f010496u
+#define STR_SYN_AR_QUAL_G         0x7f010497u
+#define STR_SYN_AR_NOW_T          0x7f010498u
+#define STR_SYN_AR_NOW_G          0x7f010499u
+#define STR_SYN_AR_STATUS_T       0x7f01049au
+#define STR_SYN_AR_STATUS_G       0x7f01049bu
+#define STR_SYN_AR_RATIO_BASE     0x7f0104a0u /* 10 items: 0x4a0..0x4a9 */
+#define STR_SYN_AR_QUAL_BASE      0x7f0104b0u /* 3 items: 0x4b0..0x4b2 */
 
 static const char *const g_dcal_lvl_labels[61] = {
     "-30", "-29", "-28", "-27", "-26", "-25", "-24", "-23", "-22", "-21", "-20", "-19", "-18", "-17", "-16", "-15", "-14", "-13", "-12", "-11", "-10", "-9", "-8", "-7", "-6", "-5", "-4", "-3", "-2", "-1", "+0", "+1", "+2", "+3", "+4", "+5", "+6", "+7", "+8", "+9", "+10", "+11", "+12", "+13", "+14", "+15", "+16", "+17", "+18", "+19", "+20", "+21", "+22", "+23", "+24", "+25", "+26", "+27", "+28", "+29", "+30",
@@ -746,6 +769,14 @@ DECL_TOGGLE_ITEM(g_ev_hold_row,  STR_SYN_EV_HOLD_T,    STR_SYN_EV_HOLD_LIVE, PRO
 DECL_TOGGLE_ITEM(g_cfg_auto_row, STR_SYN_CFG_AUTO_T,   STR_SYN_CFG_LIVE,    PROC_ID_EXT_CFG_AUTOSAVE)
 DECL_EXEC_ITEM  (g_cfg_save_row, STR_SYN_CFG_SAVE_T,   STR_SYN_CFG_LIVE,    PROC_ID_EXT_CFG_SAVE_NOW)
 DECL_TOGGLE_ITEM(g_sa_reset_row, STR_SYN_SA_RESET_T,   STR_SYN_SA_RESET_G,  PROC_ID_EXT_SA_RESET_DEFAULT)
+
+/* Page 5 row 6 -> Pure-RAM aspect-ratio JPEG output submenu */
+DECL_SUBMENU_ITEM(g_sub_ar_root, STR_SYN_AR_SUB_T, STR_SYN_AR_SUB_LIVE, PROC_ID_EXT_AR_SUBMENU)
+DECL_TOGGLE_ITEM(g_ar_ratio_row, STR_SYN_AR_RATIO_T, STR_SYN_AR_RATIO_G, PROC_ID_EXT_AR_RATIO)
+DECL_TOGGLE_ITEM(g_ar_auto_row, STR_SYN_AR_AUTO_T, STR_SYN_AR_AUTO_G, PROC_ID_EXT_AR_AUTO)
+DECL_TOGGLE_ITEM(g_ar_qual_row, STR_SYN_AR_QUAL_T, STR_SYN_AR_QUAL_G, PROC_ID_EXT_AR_QUAL)
+DECL_EXEC_ITEM  (g_ar_now_row, STR_SYN_AR_NOW_T, STR_SYN_AR_NOW_G, PROC_ID_EXT_AR_CROP_NOW)
+DECL_EXEC_ITEM  (g_ar_status_row, STR_SYN_AR_STATUS_T, STR_SYN_AR_STATUS_G, PROC_ID_EXT_AR_STATUS)
 
 /* V1.81: screen calibration rows (menu pages 1/2) */
 DECL_TOGGLE_ITEM(g_dcal_enable, STR_SYN_DCAL_ENABLE_T, STR_SYN_DCAL_ENABLE_G, PROC_ID_EXT_DCAL_ENABLE)
@@ -1167,6 +1198,29 @@ DECL_SA_OPT_ARENA(g_sa_reset_opt, 2);
 static struct cmn_setting_node g_p5_evsh_opt_nodes[2];
 static void *g_p5_evsh_opt_ptrs[2] = { &g_p5_evsh_opt_nodes[0], &g_p5_evsh_opt_nodes[1] };
 
+static struct cmn_setting_prop_rec g_ar_ratio_opt_recs[A7R3_AR_RATIO_COUNT][8];
+static struct cmn_setting_props g_ar_ratio_opt_props[A7R3_AR_RATIO_COUNT];
+static struct cmn_setting_node g_ar_ratio_opt_nodes[A7R3_AR_RATIO_COUNT];
+static void *g_ar_ratio_opt_ptrs[A7R3_AR_RATIO_COUNT];
+
+static struct cmn_setting_prop_rec g_ar_qual_opt_recs[3][8];
+static struct cmn_setting_props g_ar_qual_opt_props[3];
+static struct cmn_setting_node g_ar_qual_opt_nodes[3];
+static void *g_ar_qual_opt_ptrs[3];
+
+static struct cmn_setting_prop_rec g_ar_auto_opt_recs[2][8];
+static struct cmn_setting_props g_ar_auto_opt_props[2];
+static struct cmn_setting_node g_ar_auto_opt_nodes[2];
+static void *g_ar_auto_opt_ptrs[2];
+
+static struct cmn_setting_node g_sub_ar_nodes[5];
+static void *g_sub_ar_ptrs[5] = {
+    &g_sub_ar_nodes[0], &g_sub_ar_nodes[1], &g_sub_ar_nodes[2],
+    &g_sub_ar_nodes[3], &g_sub_ar_nodes[4]
+};
+static struct cmn_setting_node g_sub_ar_page;
+static void *g_sub_ar_page_ptrs[1] = { &g_sub_ar_page };
+
 static struct cmn_setting_node g_sub_sa_dof_nodes[5];
 static void *g_sub_sa_dof_ptrs[5] = {
     &g_sub_sa_dof_nodes[0], &g_sub_sa_dof_nodes[1], &g_sub_sa_dof_nodes[2],
@@ -1213,9 +1267,10 @@ static void *g_p4_ptrs[6] = {
     &g_p4_nodes[3], &g_p4_nodes[4], &g_p4_nodes[5]
 };
 
-static struct cmn_setting_node g_p5_nodes[5];
-static void *g_p5_ptrs[5] = {
-    &g_p5_nodes[0], &g_p5_nodes[1], &g_p5_nodes[2], &g_p5_nodes[3], &g_p5_nodes[4]
+static struct cmn_setting_node g_p5_nodes[6];
+static void *g_p5_ptrs[6] = {
+    &g_p5_nodes[0], &g_p5_nodes[1], &g_p5_nodes[2],
+    &g_p5_nodes[3], &g_p5_nodes[4], &g_p5_nodes[5]
 };
 
 static struct cmn_setting_node g_page_nodes[5];
@@ -1422,6 +1477,15 @@ static void build_native_tree_nodes(unsigned node_vptr)
     init_seq_opt_table(node_vptr, g_sa_reset_opt_recs, g_sa_reset_opt_props,
                        g_sa_reset_opt_nodes, g_sa_reset_opt_ptrs,
                        2u, STR_SYN_SA_RESET_BASE, STR_SYN_SA_RESET_G);
+    init_seq_opt_table(node_vptr, g_ar_ratio_opt_recs, g_ar_ratio_opt_props,
+                       g_ar_ratio_opt_nodes, g_ar_ratio_opt_ptrs,
+                       A7R3_AR_RATIO_COUNT, STR_SYN_AR_RATIO_BASE, STR_SYN_AR_RATIO_G);
+    init_seq_opt_table(node_vptr, g_ar_qual_opt_recs, g_ar_qual_opt_props,
+                       g_ar_qual_opt_nodes, g_ar_qual_opt_ptrs,
+                       3u, STR_SYN_AR_QUAL_BASE, STR_SYN_AR_QUAL_G);
+    init_seq_opt_table(node_vptr, g_ar_auto_opt_recs, g_ar_auto_opt_props,
+                       g_ar_auto_opt_nodes, g_ar_auto_opt_ptrs,
+                       2u, STR_SYN_SA_ONOFF_BASE, STR_SYN_AR_AUTO_G);
 
     /* V1.82: LUT Detail option tables (Level/Mode/VH/BW/Limit/Crisp/Hi). */
     init_seq_opt_table(node_vptr,
@@ -1618,7 +1682,16 @@ static void build_native_tree_nodes(unsigned node_vptr)
     zero_node(&g_p5_nodes[2], node_vptr, g_cfg_auto_opt_ptrs, 2, &g_cfg_auto_row_props);
     zero_node(&g_p5_nodes[3], node_vptr, NULL, 0, &g_cfg_save_row_props);
     zero_node(&g_p5_nodes[4], node_vptr, g_sa_reset_opt_ptrs, 2, &g_sa_reset_row_props);
-    zero_node(&g_page_nodes[4], node_vptr, g_p5_ptrs, 5, &g_page5_props);
+
+    zero_node(&g_sub_ar_nodes[0], node_vptr, g_ar_ratio_opt_ptrs, A7R3_AR_RATIO_COUNT, &g_ar_ratio_row_props);
+    zero_node(&g_sub_ar_nodes[1], node_vptr, g_ar_auto_opt_ptrs, 2, &g_ar_auto_row_props);
+    zero_node(&g_sub_ar_nodes[2], node_vptr, g_ar_qual_opt_ptrs, 3, &g_ar_qual_row_props);
+    zero_node(&g_sub_ar_nodes[3], node_vptr, NULL, 0, &g_ar_now_row_props);
+    zero_node(&g_sub_ar_nodes[4], node_vptr, NULL, 0, &g_ar_status_row_props);
+    zero_node(&g_sub_ar_page, node_vptr, g_sub_ar_ptrs, 5, &g_subpage_props);
+
+    zero_node(&g_p5_nodes[5], node_vptr, g_sub_ar_page_ptrs, 1, &g_sub_ar_root_props);
+    zero_node(&g_page_nodes[4], node_vptr, g_p5_ptrs, 6, &g_page5_props);
 
     zero_node(&g_page_nodes[0], node_vptr, g_p1_ptrs, 6, &g_page1_props);
     zero_node(&g_page_nodes[1], node_vptr, g_p2_ptrs, 6, &g_page2_props);
@@ -1718,6 +1791,7 @@ static int g_sa_cust_lbl_ready;
 static char g_sa_dyn_buf[128];
 static char g_p5_dyn_buf[128];
 static char g_cfg_dyn_buf[192];
+static char g_ar_dyn_buf[192];
 
 static const char *sa_cust_label(unsigned idx)
 {
@@ -1774,6 +1848,21 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
         "关闭（不启用长按调 EV）", "长按 Fn", "长按 MENU", "长按 C1", "长按 C2",
         "长按 C3", "长按 C4", "长按 AEL", "长按 录像键"
     };
+    static const char *const ar_ratio_opt_labels[A7R3_AR_RATIO_COUNT] = {
+        "关闭（不裁切，保持原尺寸）",
+        "4:3 中画幅（哈苏 645 原生）",
+        "1:1 方幅（经典 6x6）",
+        "65:24 哈苏 XPan 宽幅",
+        "5:4 大画幅比例",
+        "7:6 哈苏中画幅裁切",
+        "2:1 宽幅",
+        "16:9 宽银幕",
+        "2.35:1 电影宽幅",
+        "A4 纸张比例（√2:1）"
+    };
+    static const char *const ar_qual_opt_labels[3] = {
+        "90（均衡，文件更小）", "95（推荐，高画质）", "98（最高画质）"
+    };
     static const char *const sa_reset_opt_labels[2] = {
         "取消（保持当前参数）", "确认恢复拍摄辅助默认参数"
     };
@@ -1804,6 +1893,10 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
         return ev_hold_opt_labels[res_id - STR_SYN_EV_HOLD_BASE];
     if (res_id >= STR_SYN_SA_RESET_BASE && res_id < STR_SYN_SA_RESET_BASE + 2u)
         return sa_reset_opt_labels[res_id - STR_SYN_SA_RESET_BASE];
+    if (res_id >= STR_SYN_AR_RATIO_BASE && res_id < STR_SYN_AR_RATIO_BASE + A7R3_AR_RATIO_COUNT)
+        return ar_ratio_opt_labels[res_id - STR_SYN_AR_RATIO_BASE];
+    if (res_id >= STR_SYN_AR_QUAL_BASE && res_id < STR_SYN_AR_QUAL_BASE + 3u)
+        return ar_qual_opt_labels[res_id - STR_SYN_AR_QUAL_BASE];
     static const char *const sa_dof_opt_labels[SA_DOF_OPT_COUNT] = {
         "关闭 / 停止当前序列",
         "双向 ±2 步（5 张）", "双向 ±3 步（7 张）", "双向 ±5 步（11 张）", "双向 ±10 步（21 张）",
@@ -2176,6 +2269,16 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     case STR_SYN_CFG_SAVE_G:       return "立即把当前扩展参数写入 SD 卡（重新注入扩展后自动恢复）";
     case STR_SYN_SA_RESET_T:       return "恢复拍摄辅助默认参数";
     case STR_SYN_SA_RESET_G:       return "仅恢复本扩展拍摄辅助菜单默认参数（不清焦点记忆 A/B、不改机身参数）";
+    case STR_SYN_AR_SUB_T:         return "原生画幅与 JPEG 尺寸";
+    case STR_SYN_AR_RATIO_T:       return "目标画幅比例";
+    case STR_SYN_AR_RATIO_G:       return "纯内存后台生成真实裁剪尺寸 JPEG（非遮罩）；原片保留，不写 Flash";
+    case STR_SYN_AR_AUTO_T:        return "新拍照片自动输出";
+    case STR_SYN_AR_AUTO_G:        return "开启后自动后台裁切新拍 JPEG；需 JPEG 或 RAW+JPEG 格式";
+    case STR_SYN_AR_QUAL_T:        return "输出 JPEG 画质";
+    case STR_SYN_AR_QUAL_G:        return "重编码质量：95 为推荐值（纯整数编码，不依赖机身硬件）";
+    case STR_SYN_AR_NOW_T:         return "立即裁切最近一张照片";
+    case STR_SYN_AR_NOW_G:         return "立即按当前比例裁切 DCIM 最新 JPEG 并另存（原片保留）";
+    case STR_SYN_AR_STATUS_T:      return "最近输出状态（只读）";
     case STR_SYN_SA_ONOFF_G:       return "选择「开启」或「关闭」后按确定生效";
     case STR_SYN_EV_HOLD_LIVE: {
         static const char *const k_hold_names[A7R3_EV_HOLD_COUNT] = {
@@ -2199,6 +2302,12 @@ static const char *lookup_synthetic_utf8(unsigned res_id)
     case STR_SYN_CFG_LIVE:
         a7r3_config_guide(g_cfg_dyn_buf, (unsigned)sizeof(g_cfg_dyn_buf));
         return g_cfg_dyn_buf;
+    case STR_SYN_AR_SUB_LIVE:
+        a7r3_aspect_crop_sub_guide(g_ar_dyn_buf, (unsigned)sizeof(g_ar_dyn_buf));
+        return g_ar_dyn_buf;
+    case STR_SYN_AR_STATUS_G:
+        a7r3_aspect_crop_status_line(g_ar_dyn_buf, (unsigned)sizeof(g_ar_dyn_buf));
+        return g_ar_dyn_buf;
     case STR_SYN_SA_BRK_LIVE:
         a7r3_shoot_assist_brk_status(g_sa_dyn_buf, (unsigned)sizeof(g_sa_dyn_buf));
         return g_sa_dyn_buf;
@@ -2620,6 +2729,15 @@ static int mgr_get_value_hook(void *mgr, int proc_id, int *out_val)
         case PROC_ID_EXT_CFG_AUTOSAVE:
             *out_val = a7r3_config_get_auto_save() ? 1 : 0;
             return 1;
+        case PROC_ID_EXT_AR_RATIO:
+            *out_val = a7r3_aspect_crop_get_ratio();
+            return 1;
+        case PROC_ID_EXT_AR_AUTO:
+            *out_val = a7r3_aspect_crop_get_auto() ? 1 : 0;
+            return 1;
+        case PROC_ID_EXT_AR_QUAL:
+            *out_val = a7r3_aspect_crop_get_qual_idx();
+            return 1;
         case PROC_ID_EXT_CFG_SAVE_NOW:
         case PROC_ID_EXT_SA_RESET_DEFAULT:
             *out_val = 0;
@@ -2772,6 +2890,15 @@ static int mgr_set_value_hook(void *mgr, int proc_id, int val)
             return 1;
         case PROC_ID_EXT_CFG_AUTOSAVE:
             a7r3_config_set_auto_save(val == 1 ? 1 : 0);
+            return 1;
+        case PROC_ID_EXT_AR_RATIO:
+            a7r3_aspect_crop_set_ratio(val);
+            return 1;
+        case PROC_ID_EXT_AR_AUTO:
+            a7r3_aspect_crop_set_auto(val == 1 ? 1 : 0);
+            return 1;
+        case PROC_ID_EXT_AR_QUAL:
+            a7r3_aspect_crop_set_qual_idx(val);
             return 1;
         case PROC_ID_EXT_SA_RESET_DEFAULT:
             if (val == 1)
@@ -2927,6 +3054,7 @@ static void do_reset_all(void)
     a7r3_shoot_assist_abort_all();
     a7r3_ev_dial_reset();
     a7r3_shoot_assist_reset_defaults();
+    a7r3_aspect_crop_reset_defaults();
     /* V1.50: UI 60 fps is the default state, so "restore all defaults" turns it
      * back on (perf_fix_reset() itself restores the module's stock state). */
     if (a7r3_perf_fix_is_ready())
@@ -2987,6 +3115,9 @@ static int mgr_exec_hook(void *mgr, int proc_id)
             return 1;
         case PROC_ID_EXT_CFG_SAVE_NOW:
             a7r3_config_request_save_now();
+            return 1;
+        case PROC_ID_EXT_AR_CROP_NOW:
+            a7r3_aspect_crop_request_latest();
             return 1;
         default:
             return 1;

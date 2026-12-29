@@ -24,6 +24,7 @@
 #include "a7r3_draw.h"
 #include "a7r3_ev_dial.h"
 #include "a7r3_config.h"
+#include "a7r3_aspect_crop.h"
 
 #include <stdint.h>
 
@@ -721,6 +722,10 @@ void a7r3_shoot_assist_tick(void)
             g_cfg_ok = 1;
     }
     a7r3_config_tick();
+    /* Pure-RAM aspect-ratio JPEG output: lazy-start background worker once SD/FS
+     * is settled (~3 s after SA worker start); non-blocking after start. */
+    if ((uint32_t)(now - g_tick_t0) >= 3000u)
+        a7r3_aspect_crop_service_tick();
     prog_overlay_tick();
 }
 
@@ -737,6 +742,7 @@ void a7r3_shoot_assist_remove(void)
         g_prog_drawn = 0;
     }
     /* Flush config last while tab7/model hooks and module setters are intact. */
+    a7r3_aspect_crop_remove();
     a7r3_config_remove();
     g_installed = 0;
 }
