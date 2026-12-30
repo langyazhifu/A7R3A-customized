@@ -54,13 +54,12 @@ ASSETS = APP_DIR / "app/assets"
 
 def main():
     classes_dir = HERE / "classes"
-    if classes_dir.exists():
-        shutil.rmtree(classes_dir)
-    classes_dir.mkdir(parents=True)
+    # javac overwrites all classes in place; avoid bulk-deleting prior test artifacts.
+    classes_dir.mkdir(parents=True, exist_ok=True)
 
     java_files = [str(p) for p in (HERE / "jstub").rglob("*.java")]
     java_files += [str(p) for p in (APP_DIR / "src").rglob("*.java")]
-    java_files.append(str(HERE / "src/com/a7r3a/injector/SimRun.java"))
+    java_files.append(str(HERE / "src/com/a7r3a/sa2injector/SimRun.java"))
 
     print(f"Compiling {len(java_files)} Java sources (real app code + test doubles, NO android.jar)...")
     r = subprocess.run(
@@ -114,7 +113,7 @@ def main():
     t0 = time.time()
     try:
         rj = subprocess.run(
-            [str(JAVA), "-Dfile.encoding=UTF-8", "-Dsim.port=" + str(port), "-cp", str(classes_dir), "com.a7r3a.injector.SimRun", str(ASSETS), str(port)],
+            [str(JAVA), "-Dfile.encoding=UTF-8", "-Dsim.port=" + str(port), "-cp", str(classes_dir), "com.a7r3a.sa2injector.SimRun", str(ASSETS), str(port)],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=420,
         )
     except subprocess.TimeoutExpired as e:

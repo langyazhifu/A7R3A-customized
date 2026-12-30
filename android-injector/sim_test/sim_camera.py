@@ -696,6 +696,9 @@ class CameraSim:
             p = toks[-1]
             return ("", 0) if p in self.vfs else ("chmod: No such file\n", 1)
 
+        if base == "cat" and "/version.txt" in toks:
+            return "37161_01.2021032401\n", 0
+
         if cmd == "cat" and toks[-1] == "/proc/modules":
             return ("a7r3_fl4 24576 0 - Live 0x7f000000\n" if self.kmod_loaded else ""), 0
 

@@ -1,5 +1,5 @@
-import com.a7r3a.injector.ArmTemplates;
-import com.a7r3a.injector.Sha1Faulty;
+import com.a7r3a.sa2injector.ArmTemplates;
+import com.a7r3a.sa2injector.Sha1Faulty;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;

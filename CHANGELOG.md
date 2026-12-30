@@ -1,5 +1,19 @@
 # Changelog
 
+## V1.80-SA2 v1.3.1 — 2026-12-30（手机注入器修复版，覆盖 v1.3 Release APK）
+
+### Fixed — 安卓手机 USB OTG 注入失败
+- **Senser 大包写入**：与 Windows 版 `SenserWriteChunk=0x8000` 对齐，641 KB `.so` 按 32 KB 逻辑块发送、每块独立重试 4 次；Android `bulkTransfer` 单次上限限制为 16 KB，修复 `-ENOMEM`/超时导致的半包与 `Wrong senser sequence`（原因为 Android/Linux usbfs 不自动拆分大 URB）。
+- **USB 错误恢复**：写失败时发送标准 `CLEAR_FEATURE(ENDPOINT_HALT)` 清除端点 STALL；会话建立失败时清除全部端点 STALL、关闭并重建 USB 连接后重试一轮；Service 终端握手最多 3 次（先探测终端是否 active，避免重复 `claim_interface`）。
+- **权限与超时**：连接总时限 60 s → 180 s，避免 MSC→Service Mode 重枚举后的第二次 USB 授权被外层超时打断；`PendingIntent` 仅 API 31+ 使用 `FLAG_MUTABLE`。
+- **构建脚本**：`app/assets/` 设为权威资产，默认不再自动从其它目录同步 `.so`（防止误打包非 SA2 模块）；需要同步时显式指定 `A7R3A_FIRMWARE_TREE`。
+
+### Changed — 校验与版本
+- 注入前强制核对 `/version.txt == 37161_01.2021032401`，并校验 `.ko` 为 ARM32 `ET_REL`、`.so` 为 ARM32 `ET_DYN`。
+- 移除 `rmmod a7r3_fl4`（FL4 内核模块不可安全卸载）；注入后严格校验 `SDK_LUT_ABI=0x3`，残留旧 ABI 内核模块时提示拔电池断电 10 秒。
+- 独立包名 `com.a7r3a.sa2injector`（避免与上游官方同名包冲突，旧版需卸载后安装）；`versionCode=4`、`versionName=1.3.1-SA2`；启动日志与注入日志显示完整版本与内置 `.so`/`.ko` SHA-256。
+- 签名证书与 v1.0–v1.3 完全一致（`ea7ab01d…`）。
+
 ## V1.80-SA2 v1.2 — 2026-12-29
 
 ### Added — 原生画幅实时取景预览（拍前构图参考）

@@ -2,9 +2,13 @@
 
 把最终全功能 **SA2（V1.80 + SA1 + ABCDF）** 固件直接内置进安卓 APK，通过 **USB OTG** 连接索尼 **ILCE-7RM3A（A7R3A）** 实现免电脑、免 root 一键纯 RAM 注入。
 
-- 应用名：`A7R3A一键注入` ｜ 包名：`com.a7r3a.injector` ｜ 版本：`1.0-SA2`
+- 应用名：`A7R3A一键注入` ｜ 包名：`com.a7r3a.sa2injector` ｜ 版本：`1.3.1-SA2`（versionCode 4）
 - 系统要求：Android 6.0（API 23）及以上，手机需支持 USB OTG（Host 模式）
 - 纯 Java + Android 官方 `UsbDeviceConnection` API，**无 native 依赖、无 Python/Chaquopy、无需 root**
+
+> **从旧版升级**：v1.3.1 起改用独立包名 `com.a7r3a.sa2injector`（避免与上游官方同名包冲突），
+> 若手机已安装旧版 `com.a7r3a.injector`，请先卸载旧版再安装新版；签名证书不变，与上游官方 App 可共存。
+> 本版重点修复了「安卓手机注入不成功」的 USB 大包传输与握手可靠性问题，详见文末「v1.3.1 修复说明」。
 
 ## 1. 直接安装使用（推荐普通用户）
 
@@ -48,7 +52,7 @@ python build_apk.py
 - `A7R3A_KS_PASS`：自定义 keystore 密码（默认本地自签密码）
 - `ANDROID_HOME` / `ANDROID_SDK_ROOT`：Android SDK 根目录
 
-`app/assets/` 已内置发布版三件套（`addon_lut_sa.so`、`a7r3_fl4_r3a.ko`、`dual_hud_payload.bin`），开箱即可打包。若你在完整仓库内修改了 C 源码并用 `tools/build_sa_arm.py` 重新编译，构建脚本会自动优先从 `../expanded-menu/build/addon_lut_sa.so` 和 `dist/` 同步最新固件文件。
+`app/assets/` 已内置发布版三件套（`addon_lut_sa.so`、`a7r3_fl4_r3a.ko`、`dual_hud_payload.bin`），开箱即可打包，且**默认不再自动从其它目录同步固件**（防止误把不同分支的 `.so` 打进 APK）。若确实需要从固件构建树同步，显式设置 `A7R3A_FIRMWARE_TREE=<expanded-menu 目录>` 即可。
 
 ## 3. 测试与验证
 
@@ -68,9 +72,17 @@ python run_sim.py
 ```
 覆盖 5 大场景 15 项断言：冷启动 MSC 切换+自动挂 tmpfs+防重复点击、旧模块热换版（自动卸载+FL4 复用+新文件名槽位）、MTP 模式零包拦截、慢授权异步等待+`insmod` 失败自动重试、同开机周期卸载→查状态→再重注。
 
-## 4. 验证边界说明
-上述字节级测试与全栈仿真均已在 PC 端通过；**APK 尚未在实体安卓手机 OTG 上做真机联调**（不同品牌手机内核 `usbfs` 分包行为与 OTG 省电策略可能有差异）。首次真机使用如遇异常，请点 App 内「复制全部日志」并到本仓库提 Issue 附上日志。
+## 4. v1.3.1 修复说明（针对「手机注入不成功」）
 
-## 5. 许可证
+1. **Senser 32 KB 分块写 + Android 单次传输 ≤16 KB**（核心修复）：旧版一次 `bulkTransfer` 直接发送 641 KB 的 `.so`，Android USB Host 不会自动拆 URB，常见 `-ENOMEM`/超时，导致半包与 `Wrong senser sequence`。现与 Windows 版 `SenserWriteChunk=0x8000` 对齐，每个 32 KB 块单独重试 4 次，底层每笔再限制 16 KB。
+2. **端点 STALL 清除与会话重连**：写失败时主动发 `CLEAR_FEATURE(ENDPOINT_HALT)`；整个 Service 终端建立失败时清除全部端点 STALL、重建 USB 连接并重试一轮；终端握手最多 3 次（先探测是否 active，再二次认证），避免 `ERROR_BUSY` 式重复占用。
+3. **权限等待与总超时解耦**：连接总时限从 60 s 提高到 180 s，容纳 MSC→Service Mode 重枚举后的第二次 USB 授权弹窗；PendingIntent 仅 API 31+ 使用 `FLAG_MUTABLE`。
+4. **安全校验加固**：注入前强制核对 `/version.txt == 37161_01.2021032401`；校验 `.ko` 为 ARM32 `ET_REL`、`.so` 为 ARM32 `ET_DYN`；**绝不 `rmmod a7r3_fl4`**；注入后严格核对 `SDK_LUT_ABI=0x3`，若残留旧 ABI 内核模块会明确提示拔电池断电 10 秒。
+5. **独立包名与版本可见性**：包名改为 `com.a7r3a.sa2injector`，`versionCode=4` / `versionName=1.3.1-SA2`；启动日志显示版本与内置 `.so`/`.ko` 完整 SHA-256，便于核对下载包是否一致。
+
+## 5. 验证边界说明
+上述字节级测试与全栈仿真均已在 PC 端通过（含 32 KB 分块、固件预检、ABI 校验）；**APK 尚未在实体安卓手机 OTG 上做真机联调**（不同品牌手机内核 `usbfs` 分包行为与 OTG 省电策略可能有差异）。首次真机使用如遇异常，请点 App 内「复制全部日志」并到本仓库提 Issue 附上日志。
+
+## 6. 许可证
 本目录代码按 **GPL-3.0** 发布（与主项目一致，见仓库根目录 `LICENSE`）。
 Senser USB 认证与封包协议参考自 [`ma1co/Sony-PMCA-RE`](https://github.com/ma1co/Sony-PMCA-RE)（MIT）；远程内存加载与模块注入思路参考上游 `expanded-menu` 的 `ram_loader` 工具链。

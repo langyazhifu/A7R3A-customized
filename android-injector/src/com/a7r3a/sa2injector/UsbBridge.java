@@ -1,4 +1,4 @@
-package com.a7r3a.injector;
+package com.a7r3a.sa2injector;
 
 import android.app.Activity;
 import android.app.PendingIntent;
@@ -17,7 +17,7 @@ import java.util.Map;
 
 /** Handles Android USB permissions, interface claiming and Sony MSC->Service Mode switching. */
 public final class UsbBridge {
-    private static final String ACTION_USB_PERMISSION = "com.a7r3a.injector.USB_PERMISSION";
+    private static final String ACTION_USB_PERMISSION = "com.a7r3a.sa2injector.USB_PERMISSION";
     private static final int SONY_VID = 0x054c;
 
     private final Activity activity;
@@ -91,7 +91,6 @@ public final class UsbBridge {
             permResult = false;
             int flags = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
-            else if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
             Intent intent = new Intent(ACTION_USB_PERMISSION);
             intent.setPackage(activity.getPackageName());
             PendingIntent pi = PendingIntent.getBroadcast(activity, 0, intent, flags);
@@ -176,7 +175,9 @@ public final class UsbBridge {
 
     /** Find a Sony USB device and establish a raw Senser link (switching MSC to Service Mode if needed). */
     public AndroidUsbLink connectSenserRaw(InjectorCore.Logger log) throws Exception {
-        long deadline = System.currentTimeMillis() + 60000;
+        // Permission dialogs (including the second one after MSC->Service Mode re-enumeration)
+        // can take up to 45s each; 60s overall used to abort mid-handshake.
+        long deadline = System.currentTimeMillis() + 180000;
         int attempt = 0;
         Exception lastError = null;
         while (System.currentTimeMillis() < deadline) {
@@ -228,35 +229,47 @@ public final class UsbBridge {
 
     /** Establish Senser session with terminal enabled and verified shell round-trip. */
     public InjectorCore.SenserSession openTerminalSession(InjectorCore.Logger log) throws Exception {
-        AndroidUsbLink link = connectSenserRaw(log);
-        try {
-            InjectorCore.SenserSession s = new InjectorCore.SenserSession(link);
-            s.setTerminalReadyDrain();
-            boolean alive = false;
+        Exception last = null;
+        for (int round = 1; round <= 2; round++) {
+            AndroidUsbLink link = null;
             try {
-                String ping = s.shell.run("echo SA2PING", 2);
-                alive = ping.contains("SA2PING");
-            } catch (Exception ignored) {}
-
-            if (!alive) {
-                log.log("[*] 终端未激活，执行二次认证并开启 Service 终端...");
-                InjectorCore.senserAuthenticate(link, log);
-                s.setTerminalEnable(true);
-                Thread.sleep(500);
-                s.setTerminalReadyDrain();
-            } else {
+                link = connectSenserRaw(log);
+                InjectorCore.SenserSession s = new InjectorCore.SenserSession(link);
+                boolean alive = false;
+                for (int attempt = 1; attempt <= 3; attempt++) {
+                    s.setTerminalReadyDrain();
+                    try {
+                        String ping = s.shell.run("echo SA2PING", 2);
+                        if (ping.contains("SA2PING")) { alive = true; break; }
+                    } catch (Exception ignored) {}
+                    log.log("[*] 终端未激活，执行二次认证并开启 Service 终端 ("
+                            + attempt + "/3)...");
+                    InjectorCore.senserAuthenticate(link, log);
+                    s.setTerminalEnable(true);
+                    Thread.sleep(500);
+                }
+                if (!alive) throw new RuntimeException("Service 终端激活失败（3 次认证握手均未响应）");
                 log.log("[OK] Service 终端已在活动状态");
-            }
 
-            String check = s.shell.run("echo SA2TERM_OK", 5);
-            if (!check.contains("SA2TERM_OK")) {
-                throw new RuntimeException("Service 终端响应校验失败: " + check.trim());
+                String check = s.shell.run("echo SA2TERM_OK", 5);
+                if (!check.contains("SA2TERM_OK")) {
+                    throw new RuntimeException("Service 终端响应校验失败: " + check.trim());
+                }
+                log.log("[OK] 相机 BusyBox 终端命令通道验证通过");
+                return s;
+            } catch (Exception e) {
+                String m = e.getMessage() != null ? e.getMessage() : e.toString();
+                if (m.contains("MTP/PTP") || m.contains("未获得相机 USB 访问权限")) throw e;
+                last = e;
+                log.log("[!] USB 会话第 " + round + "/2 轮失败: " + m);
+                if (link != null) {
+                    link.recoverEndpoints();
+                    log.log("[*] 已清除 USB 端点 STALL 并重新打开连接，准备重试...");
+                    link.close();
+                }
+                if (round < 2) Thread.sleep(1200);
             }
-            log.log("[OK] 相机 BusyBox 终端命令通道验证通过");
-            return s;
-        } catch (Exception e) {
-            try { link.close(); } catch (Exception ignored) {}
-            throw e;
         }
+        throw last;
     }
 }

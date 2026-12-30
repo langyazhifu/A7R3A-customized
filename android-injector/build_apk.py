@@ -57,12 +57,12 @@ APP = HERE / "app"
 BUILD = HERE / "build"
 ASSETS = APP / "assets"
 
-# Firmware module lookup: works both in the author's workspace and inside a fresh git clone.
-EM = next(
-    (p for p in (WS / "repos/A7R3A-customized-main/expanded-menu", HERE.parent / "expanded-menu", WS / "expanded-menu")
-     if (p / "dist/a7r3_fl4_r3a.ko").exists()),
-    None,
-)
+# Firmware assets in app/assets/ are authoritative. Only sync from an external firmware
+# build tree when explicitly requested, to avoid accidentally packaging a different
+# branch's .so (e.g. upstream DisplayCal instead of SA2).
+EM = Path(os.environ["A7R3A_FIRMWARE_TREE"]) if os.environ.get("A7R3A_FIRMWARE_TREE") else None
+if EM is not None and not (EM / "dist/a7r3_fl4_r3a.ko").exists():
+    raise SystemExit(f"A7R3A_FIRMWARE_TREE 不是有效的固件构建目录: {EM}")
 KS_PATH = Path(os.environ.get("A7R3A_KS_PATH", str(HERE / "keystore/a7r3a-sa2.jks")))
 # Local self-signed keystore password (only used when auto-generating a keystore on your machine).
 # Set A7R3A_KS_PASS to use your own password. Your official release signing key is never committed to git.

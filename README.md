@@ -21,10 +21,10 @@
 
 | 附件 | 适合谁 | 说明 |
 |---|---|---|
-| **`A7R3A_SA2_Injector.apk`** | **手机党（推荐）** | 安卓手机 USB OTG 直连相机一键注入，内置全部固件文件，免电脑、免 root |
+| **`A7R3A_SA2_Injector.apk`** | **手机党（推荐）** | 安卓手机 USB OTG 直连相机一键注入，内置全部固件文件，免电脑、免 root；**v1.3.1 已覆盖修复手机大包传输/握手问题**（包名 `com.a7r3a.sa2injector`，旧版需先卸载） |
 | **`A7R3A_SA2_Windows_OneClick.zip`** | **电脑党（Windows）** | 免编译开箱即用包：含预编译 SA2 `.so`、FL4 `.ko`、Python 依赖 `.toolchain` 与一键注入脚本（只需自装 Python） |
 
-- **手机 APK 详细使用说明与构建指南**：[`android-injector/README.md`](android-injector/README.md)
+- **手机 APK 详细使用说明、v1.3.1 修复清单与构建指南**：[`android-injector/README.md`](android-injector/README.md)
 - **SA2 功能详解与真机首测清单**：[`expanded-menu/docs/拍摄辅助功能说明.md`](expanded-menu/docs/拍摄辅助功能说明.md)
 
 ## ✨ 相对上游新增的 SA2 功能（菜单位于第 7 大类「拓展菜单」）
@@ -47,6 +47,7 @@
 - **纯 RAM 注入**：不写 Flash、不改 `/etc`、不调用 `Backup_*`、不碰 `nflash`。彻底恢复出厂 = 正常关机 → 拔电池约 10 秒。
 - 本固件与 APK 为个人开源修改作品，与 Sony 无关；使用风险自负。
 - **验证状态说明**：SA2 固件功能已在真机（A7R3A）验证；APK 已通过 PC 端字节级协议/机器码比对及全栈模拟 OTG 端到端仿真测试，但尚未在实体安卓手机上做 OTG 联调（欢迎试用的网友通过 Issue 反馈各机型表现）。
+- **手机注入器 v1.3.1（已覆盖 Release 中的 APK）**：Senser 写入改为 32 KB 分块 + Android 单次 ≤16 KB、失败清端点 STALL 并重建连接、终端握手 3 次重试、权限总时限 180 s、固件 build 与 `SDK_LUT_ABI=0x3` 严格校验、禁止 `rmmod`、改用独立包名避开与上游官方 App 冲突。
 
 ## 📄 许可证与致谢
 - 遵循上游整体许可：本仓库（含本次新增的 SA1/SA2 与 `android-injector` 代码）按 **GPL-3.0** 开源，详见 [`LICENSE`](LICENSE)、[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 及 [`expanded-menu/LICENSE.md`](expanded-menu/LICENSE.md)。

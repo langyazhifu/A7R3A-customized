@@ -1,4 +1,4 @@
-package com.a7r3a.injector;
+package com.a7r3a.sa2injector;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -139,7 +139,7 @@ public final class SimRun {
             report("S2_HOT_SWAP", act, d);
             String logTxt = findLogView(act).getText().toString();
             boolean sawUnload = logTxt.contains("自动执行干净卸载后再注入");
-            boolean sawKmodReuse = logTxt.contains("a7r3_fl4 已在运行");
+            boolean sawKmodReuse = logTxt.contains("a7r3_fl4 已在本次开机 RAM 内常驻");
             System.out.println("CHECK S2 sawUnload=" + sawUnload + " sawKmodReuse=" + sawKmodReuse);
             act.onDestroy();
             if (!"✓ 操作成功".equals(d.title.toString()) || !d.message.toString().contains("VERDICT: PASS") || !sawUnload || !sawKmodReuse) {

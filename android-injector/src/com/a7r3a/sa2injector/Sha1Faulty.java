@@ -1,4 +1,4 @@
-package com.a7r3a.injector;
+package com.a7r3a.sa2injector;
 
 /** Sony Senser buggy SHA-1 variant: bit length field uses (length & 0x1f) * 8 instead of length * 8. */
 public final class Sha1Faulty {

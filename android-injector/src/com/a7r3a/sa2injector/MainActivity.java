@@ -1,4 +1,4 @@
-package com.a7r3a.injector;
+package com.a7r3a.sa2injector;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -52,7 +52,7 @@ public class MainActivity extends Activity {
 
         usbBridge = new UsbBridge(this);
         setContentView(buildUi());
-        logLine("[*] 应用已就绪：V1.80 + SA2 全功能纯 RAM 扩展（内置 ABI v3 内核引擎）");
+        logLine("[*] A7R3A SA2 注入器 v1.3.1-SA2（包名 " + getPackageName() + "，仅支持 fw 37161_01.2021032401）");
         logLine("[*] 使用方法：OTG 线连接手机与已开机的相机（USB 设为「大容量存储」），点击下方绿色按钮。");
         refreshUsbStatus();
 
@@ -297,7 +297,7 @@ public class MainActivity extends Activity {
                 } catch (Throwable t) {
                     String m = t.getMessage() != null ? t.getMessage() : t.toString();
                     logLine("[X] 失败: " + m);
-                    result = "操作未完成：" + m + "\n\n排查建议：\n1. 确认相机 USB 连接为「大容量存储」（非 MTP/遥控）\n2. 换一根支持 OTG 数据传输的线、重插手机 OTG 口\n3. 若反复异常，相机断电并拔电池约 10 秒后重试\n（全程纯 RAM，不会损坏机身固件）";
+                    result = "操作未完成：" + m + "\n\n排查建议：\n1. 确认相机 USB 连接为「大容量存储」（非 MTP/遥控）\n2. 换一根支持 OTG 数据传输的线、重插手机 OTG 口\n3. 若提示旧 ABI 内核模块或反复异常，关机并拔电池约 10 秒彻底断电后重试\n（全程纯 RAM，不会损坏机身固件）";
                     ok = false;
                 }
                 final String msg = result;
@@ -341,7 +341,9 @@ public class MainActivity extends Activity {
                 byte[] koBytes = readAsset("a7r3_fl4_r3a.ko");
                 byte[] hudBytes = readAsset("dual_hud_payload.bin");
                 String sha = sha256Hex(soBytes);
-                logger.log("[*] 内置模块大小: " + soBytes.length + " B，SHA-256: " + sha);
+                logger.log("[*] 内置模块: .so " + soBytes.length + " B SHA-256=" + sha
+                        + " | .ko " + koBytes.length + " B SHA-256=" + sha256Hex(koBytes)
+                        + " | payload " + hudBytes.length + " B");
                 InjectorCore.SenserSession s = usbBridge.openTerminalSession(logger);
                 try {
                     return InjectorCore.deploySa2(s, soBytes, koBytes, hudBytes, logger);

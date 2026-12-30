@@ -1,4 +1,4 @@
-package com.a7r3a.injector;
+package com.a7r3a.sa2injector;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -24,6 +24,10 @@ public final class InjectorCore {
     private static final int SENSER_PFUNC_FILE_CONTROL = 0xff01;
     private static final int SENSER_MAX_SIZE = 0x100000;
     private static final int SENSER_CHUNK_SIZE = 0x8000;
+    /** 32 KB logical Senser write chunks, matching host/vendor/pmca/usb/sony.py SenserWriteChunk. */
+    private static final int SENSER_WRITE_CHUNK = 0x8000;
+    /** ILCE-7RM3A fw 1.00 build string; refuse to inject into any other model/firmware. */
+    public static final String EXPECTED_FW_BUILD = "37161_01.2021032401";
 
     public interface Logger {
         void log(String msg);
@@ -67,6 +71,33 @@ public final class InjectorCore {
             int n = link.bulkOut(epIdx, data, off + done, len - done, timeoutMs);
             if (n <= 0) throw new UsbLink.UsbException("USB bulk OUT returned " + n + " bytes");
             done += n;
+        }
+    }
+
+    /**
+     * Split a Senser logical packet into 32 KB chunks and retry each chunk independently.
+     * Android's bulkTransfer does not auto-split large URBs; a single 641 KB write commonly
+     * fails with -ENOMEM/-ETIMEDOUT and desynchronizes the Senser sequence number.
+     */
+    private static void writeSenserChunked(UsbLink link, byte[] data, int timeoutMs) throws Exception {
+        for (int off = 0; off < data.length; off += SENSER_WRITE_CHUNK) {
+            int len = Math.min(SENSER_WRITE_CHUNK, data.length - off);
+            Exception last = null;
+            for (int attempt = 0; attempt < 4; attempt++) {
+                try {
+                    writeAll(link, 0, data, off, len, timeoutMs);
+                    last = null;
+                    break;
+                } catch (Exception e) {
+                    last = e;
+                    try { link.clearHalt(0, false); } catch (Exception ignored) {}
+                    Thread.sleep(300);
+                }
+            }
+            if (last != null) {
+                throw new UsbLink.UsbException("Senser 32KB 块写入失败 (offset=" + off + "/" + data.length
+                        + ", len=" + len + "): " + last.getMessage(), last);
+            }
         }
     }
 
@@ -223,7 +254,7 @@ public final class InjectorCore {
                 byte[] outBuf = new byte[12 + chunk];
                 System.arraycopy(hdr, 0, outBuf, 0, 12);
                 System.arraycopy(data, off, outBuf, 12, chunk);
-                writeAll(link, 0, outBuf, 0, outBuf.length, timeoutMs);
+                writeSenserChunked(link, outBuf, timeoutMs);
                 off += chunk;
             }
 
@@ -240,7 +271,7 @@ public final class InjectorCore {
                 if (seq != sequence) throw new RuntimeException("Wrong senser sequence: got " + seq + " expected " + sequence);
                 out.write(d, 12, d.length - 12);
                 lastHeaderSize = headerSize;
-                int done = l;
+                int done = Math.max(l, d.length - 12);
 
                 long dataLen = Math.min(headerSize, SENSER_MAX_SIZE);
                 int chunkLen = SENSER_CHUNK_SIZE - minSize;
@@ -262,9 +293,13 @@ public final class InjectorCore {
 
         private byte[] readSome(int epIdx, int len, int timeoutMs) throws Exception {
             byte[] buf = new byte[len];
-            int n = link.bulkIn(epIdx, buf, 0, len, timeoutMs);
-            if (n < 12) throw new UsbLink.UsbException("Senser response header short: " + n + " bytes");
-            return Arrays.copyOf(buf, n);
+            int got = 0;
+            while (got < 12) {
+                int n = link.bulkIn(epIdx, buf, got, len - got, timeoutMs);
+                if (n <= 0) throw new UsbLink.UsbException("Senser response header short: " + got + " bytes");
+                got += n;
+            }
+            return Arrays.copyOf(buf, got);
         }
 
         /** SonySenserCamera.writeFile via pFunc 0xff01 */
@@ -467,6 +502,26 @@ public final class InjectorCore {
         if (type != 3 || mach != 40) throw new IllegalArgumentException("插件 ELF 类型/架构不符");
     }
 
+    private static void validateArm32Ko(byte[] d) {
+        if (d.length < 4096 || d.length > 4 * 1024 * 1024) throw new IllegalArgumentException("内核模块大小越界: " + d.length);
+        if (d[0] != 0x7f || d[1] != 'E' || d[2] != 'L' || d[3] != 'F') throw new IllegalArgumentException("内核模块不是 ELF");
+        if (d[4] != 1 || d[5] != 1) throw new IllegalArgumentException("内核模块不是 ELF32 小端");
+        int type = (d[16] & 0xff) | ((d[17] & 0xff) << 8);
+        int mach = (d[18] & 0xff) | ((d[19] & 0xff) << 8);
+        if (type != 1 || mach != 40) throw new IllegalArgumentException("内核模块 ELF 类型/架构不符 (需 ET_REL ARM32)");
+    }
+
+    /** Hard safety gate: only ILCE-7RM3A fw 1.00 build 37161_01.2021032401 is supported. */
+    public static void checkCameraFirmware(SenserSession s, Logger log) throws Exception {
+        String ver = s.shell.run("/bin/busybox cat /version.txt 2>/dev/null || true").trim();
+        if (!EXPECTED_FW_BUILD.equals(ver)) {
+            throw new RuntimeException("固件预检未通过：本注入器仅支持 ILCE-7RM3A fw 1.00 build "
+                    + EXPECTED_FW_BUILD + "，相机当前 /version.txt=" + (ver.isEmpty() ? "(空)" : ver)
+                    + "。已停止，避免变砖。");
+        }
+        log.log("[OK] 相机固件预检通过: " + ver);
+    }
+
     // -------------------- public high-level flows (Senser link required) --------------------
 
     public static boolean isModuleLive(SenserSession s) throws Exception {
@@ -490,9 +545,10 @@ public final class InjectorCore {
 
     /** Upload ABI v3 FL4 .ko and insmod into kernel RAM (zero flash writes). Returns true on success. */
     public static boolean installKmod(SenserSession s, byte[] koBytes, Logger log) throws Exception {
+        validateArm32Ko(koBytes);
         String existing = s.shell.run("cat /proc/modules").trim();
         if (existing.matches("(?s).*\\ba7r3_fl4\\b.*")) {
-            log.log("[*] 内核模块 a7r3_fl4 已在运行（同一次开机 RAM 内常驻），直接复用。");
+            log.log("[*] 内核模块 a7r3_fl4 已在本次开机 RAM 内常驻（.ko 不可 rmmod），复用并在注入后校验 ABI v3。");
             return true;
         }
         checkTmpbtSpace(s, koBytes.length + 65536, log);
@@ -501,7 +557,7 @@ public final class InjectorCore {
             try {
                 s.shell.run("rm -f " + remote + " 2>&1; echo RM_$?");
                 uploadTmpbt(s, remote, koBytes, false, log);
-                s.shell.run("rmmod a7r3_fl4 2>/dev/null; echo UNLOAD_$?");
+                // NEVER rmmod a7r3_fl4: the FL4 engine cannot be safely unloaded in RAM.
                 String out = s.shell.run("insmod " + remote + " 2>&1; echo RC_$?", 60).trim();
                 log.log("[*] insmod 返回: " + out.replace("\n", " | "));
                 if (out.contains("RC_0")) {
@@ -534,6 +590,8 @@ public final class InjectorCore {
      */
     public static String deploySa2(SenserSession s, byte[] soBytes, byte[] koBytes, byte[] hudBytes, Logger log) throws Exception {
         validateArm32So(soBytes);
+        validateArm32Ko(koBytes);
+        checkCameraFirmware(s, log);
 
         s.shell.run("echo -n 'keepalive' > /sys/power/wake_lock 2>/dev/null || true");
         checkTmpbtSpace(s, soBytes.length + 131072, log);
@@ -643,6 +701,10 @@ public final class InjectorCore {
         boolean saBasic = logTail.contains("SA_READY_BASIC=0x1");
         boolean evReady = logTail.contains("SA_READY_EV=0x1") || logTail.contains("SDK_EVDIAL_READY=0x1");
         boolean lutAbi = logTail.contains("SDK_LUT_ABI=0x3");
+        if (kmodOk && logTail.contains("SDK_LUT_ABI=") && !lutAbi) {
+            throw new RuntimeException("内核 LUT ABI 校验失败：相机 RAM 中残留旧版 a7r3_fl4 内核模块，"
+                    + "与新版 ABI v3 不兼容（.ko 不可 rmmod）。请关机并拔电池约 10 秒彻底断电后重新注入。");
+        }
 
         log.log("---- 相机日志关键就绪标志 ----");
         for (String line : logTail.split("\\n")) {

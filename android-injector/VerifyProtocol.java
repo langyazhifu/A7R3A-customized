@@ -1,5 +1,5 @@
-import com.a7r3a.injector.InjectorCore;
-import com.a7r3a.injector.UsbLink;
+import com.a7r3a.sa2injector.InjectorCore;
+import com.a7r3a.sa2injector.UsbLink;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;

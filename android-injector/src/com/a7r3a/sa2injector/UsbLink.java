@@ -1,4 +1,4 @@
-package com.a7r3a.injector;
+package com.a7r3a.sa2injector;
 
 /** Minimal USB link abstraction (implemented by Android UsbDeviceConnection or PC mocks). */
 public interface UsbLink {

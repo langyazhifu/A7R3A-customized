@@ -34,7 +34,7 @@ public class Context {
         }
         return null;
     }
-    public String getPackageName() { return "com.a7r3a.injector"; }
+    public String getPackageName() { return "com.a7r3a.sa2injector"; }
     public Intent registerReceiver(BroadcastReceiver r, IntentFilter f) { registerReceiver(r, f, 0); return null; }
     public Intent registerReceiver(BroadcastReceiver r, IntentFilter f, int flags) {
         synchronized (RECEIVERS) { RECEIVERS.computeIfAbsent(this, k -> new ArrayList<>()).add(r); FILTERS.put(this, f); }
@@ -579,6 +579,7 @@ public class UsbDeviceConnection {
         SimUsbTransport.release(handle, intf.getId());
         return true;
     }
+    public boolean resetDevice() { return true; }
     public void close() { SimUsbTransport.closeHandle(handle); }
 }
 ''')

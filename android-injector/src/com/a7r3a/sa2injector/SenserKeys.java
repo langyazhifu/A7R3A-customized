@@ -1,4 +1,4 @@
-package com.a7r3a.injector;
+package com.a7r3a.sa2injector;
 
 /** Senser SHA-1 / SHA-256 authentication keys from pmca (public domain / MIT). */
 public final class SenserKeys {
